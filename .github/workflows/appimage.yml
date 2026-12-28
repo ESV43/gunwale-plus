@@ -3,6 +3,7 @@ name: AppImage on other systems
 # Opens the AppImage of this commit on fresh systems: without the web engine it has to say what to
 # install, and that command has to be the right one.
 on:
+  workflow_dispatch:
   push:
     branches: [main, "feat/**"]
     paths:

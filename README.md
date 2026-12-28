@@ -1,12 +1,12 @@
 <p align="center">
   <img src="assets/icons/gunwale-128.png" width="88" height="88" alt="Gunwale" />
 </p>
-<h1 align="center">Gunwale</h1>
+<h1 align="center">Gunwale Plus</h1>
 <p align="center">
-  A calm, lightweight desktop browser built in Rust on your OS web engine.
+  A calm, lightweight desktop browser built in Rust on your OS web engine — with pure-Rust extensions, container workspaces, and a panel sidebar.
 </p>
 <p align="center">
-  1.0-b8 &bull; Keel (Open Sea) &middot; MIT &middot; <a href="https://github.com/Hansolox80/gunwale/releases">Releases</a> &middot; <a href="VERSIONING.md">Versioning</a> &middot; <a href="design.md">Design</a>
+  Fork of <a href="https://github.com/Hansolox80/gunwale">Gunwale</a> (1.0-b8 &bull; Keel) &middot; MIT &middot; <a href="https://github.com/ESV43/gunwale-plus/actions">Actions / AppImage</a> &middot; <a href="VERSIONING.md">Versioning</a> &middot; <a href="design.md">Design</a>
 </p>
 
 Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, edition 2024). Instead of bundling Chromium, it uses the web engine already installed on your system (WebView2 on Windows, WebKitGTK 4.1 on Linux, WKWebView on macOS) behind a frameless interface made of plain embedded HTML, CSS, and JavaScript. The Windows release binary is about **7 MB** (`lto = "fat"`, stripped, no executable packer) with no Electron, Node.js, React, bundler, telemetry, or background update daemon.
@@ -15,6 +15,13 @@ Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, editio
 
 ## Highlights
 
+### New in Gunwale Plus
+- **Pure-Rust Chrome Addons / WebExtensions engine (`gunwale://extensions`, `src/extensions/`):** installs **unpacked folders**, **`.zip`**, and **`.crx` (CRX2/CRX3)** packages directly on your OS web engine with **no bundled Chromium** and zero new Cargo dependencies (`miniz_oxide`). Parses MV2/MV3 `manifest.json`, compiles `declarativeNetRequest` `block`/`allow` rules into Gunwale's ad blocker, and injects matching content CSS/JS through an isolated `chrome.*`/`browser.*` compatibility shim (`runtime`, `storage`, `tabs`, `action`, `i18n`, `scripting`) with strict zip-bomb, path-traversal, symlink, and 512 KiB script caps. Lazy-loaded so unused extensions cost **0 bytes and 0 RAM**; disabled in Private windows.
+- **Container Workspaces (`src/containers.rs`, `src/workspaces.rs`):** Firefox Multi-Account / Floorp-style isolated containers (`Default`, `Personal`, `Work`, `Banking`, `Shopping`, plus custom) with colors, icons, and automatic domain routing rules. `Default` shares the main engine profile (zero overhead); non-default containers lazily create `<data_dir>/containers/<id>/web-data` only while a tab in that container is awake and automatically drop the engine process tree when those tabs close or sleep.
+- **Vivaldi / Floorp-style Sidebar & Web Panels (`src/sidebar.rs`):** extends the vertical sidebar with a slim icon panel rail (`Tabs`, `Bookmarks`, `History`, `Downloads`, `Notes`, `Extensions`), live container switcher pills, docked vs. floating panel toggle, and a model for up to 20 pinned Web Panels with mobile/desktop User-Agent toggle and idle auto-sleep. Diff-rendered with compositor-only CSS transitions (zero `backdrop-filter`, zero idle GPU).
+
+### From upstream Gunwale
+
 - **Multi-part accelerated Rust downloader (`src/downloader.rs`):** the first answer of the server already brings the file, and byte-range downloads are then split into parallel workers (up to 16 connections, fixed 64 KiB buffer per worker) with dynamic work-stealing, manual redirect resilience (up to 10 hops) for CDNs, same-origin cookie isolation, transparent single-stream fallback, and zero-CPU `Condvar` pause/resume. Includes a native 368 px Downloads popover with open folder, inline search, retry, pause all, clear and double-click **Open when done**.
 - **Open-canvas native error page (`gunwale://error`):** replaces engine built-in error pages completely (zero Edge branding) with a plain explanation, tips you can act on, the engine's error code, real on-demand Rust network diagnostics (internet reachability, DNS resolution, TCP connect latency), and smart ad/tracker click-redirect clean target extraction.
 - **Address bar that completes addresses (`src/autocomplete.rs`):** the first letters of a site you visit often are completed in place from your history and bookmarks, on this computer only. Enter accepts, Backspace gives up, and accents, input methods and pasted text are never interrupted.
@@ -22,7 +29,7 @@ Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, editio
 - **Local statistics (`gunwale://stats`):** 100% local SQLite dashboard (schema v5) (`Today`, `7d`, `30d`, `All`) with zero chart libraries, zero telemetry, live Rust RAM readout, blocked/visited domain breakdowns, daily activity, time-of-day distribution, and download stats. Private Browsing is never recorded.
 - **Native styled context menus:** rendered in the shared `overlay` view (zero extra WebViews) across tabs, tab groups, web pages, New Tab, and toolbar icons — right-click optional toolbar icons (Downloads, Private Window, Statistics, etc.) to hide or restore them directly from the bar or Settings.
 - **Public AdBlock lists (`src/filter_lists.rs`, `src/adblock.rs`):** Peter Lowe's Ad and Tracking Server List, EasyList, EasyPrivacy, uBlock Origin Filters, EasyList Cookie, and Fanboy's Annoyances in 3 selectable sizes (**Compact**, **Balanced**, **Full**). Lazy-loaded binary snapshots keep idle RAM at zero, read in the background and paired with a strict same-site first-party guard, cosmetic CSS, weekly `ETag`/`304` updates for each list by itself, custom rules, and per-site exceptions. A list that didn't come is named in Settings and in the shield, with the reason, and asked for again minutes later. Ads inside YouTube videos are taken out too (`src/video_ads.rs`). On Linux and macOS, where WebKit takes at most 150,000 rules per list, larger sets are split into several native lists, so none is ignored; on Windows the built-in engine checks each request and has no such limit.
-- **Clean New Tab & deep customization:** three complete New Tab pages to start from (Zen, Classic, Dashboard), a blank page or a site of yours, with patterns, a blurred photo, clock and notes, a **live New Tab preview** inside `Settings → New Tab page`, 18 curated pure-CSS themes (one for light and one for dark, following the system) plus **Custom Theme Studio** (live WCAG contrast check & JSON import/export), an accent colour for any theme, 3 densities, a **Vertical Sidebar** (`Ctrl+B`) that can stay as icons and open over the page under the pointer, **Tab Groups** with drag-and-drop, **Split View** (`Ctrl+Alt+S`), **Workspaces** (the tabs and groups of a window under a name, asleep until you click them), **sites as apps** (Windows: a window of its own and a shortcut, nothing runs while it is closed), **Tab Search** (`Ctrl+Shift+A`), **tab cards** with a picture and the memory of the page, **Energy Saver**, opt-in **Page Preloading** (off by default), and live `en` / `pt-BR` / `fr` / `ru` switching (**1,753 keys**, exact parity tested).
+- **Clean New Tab & deep customization:** three complete New Tab pages to start from (Zen, Classic, Dashboard), a blank page or a site of yours, with patterns, a blurred photo, clock and notes, a **live New Tab preview** inside `Settings → New Tab page`, 18 curated pure-CSS themes (one for light and one for dark, following the system) plus **Custom Theme Studio** (live WCAG contrast check & JSON import/export), an accent colour for any theme, 3 densities, a **Vertical Sidebar** (`Ctrl+B`) that can stay as icons and open over the page under the pointer, **Tab Groups** with drag-and-drop, **Split View** (`Ctrl+Alt+S`), **Workspaces** (the tabs and groups of a window under a name, asleep until you click them), **sites as apps** (Windows: a window of its own and a shortcut, nothing runs while it is closed), **Tab Search** (`Ctrl+Shift+A`), **tab cards** with a picture and the memory of the page, **Energy Saver**, opt-in **Page Preloading** (off by default), and live `en` / `pt-BR` / `fr` / `ru` switching (**1,782 keys**, exact parity tested).
 - **Shortcuts, search engines & one file for all of it (`src/keys.rs`, `src/customization.rs`):** 47 commands with keys you can change and a check for conflicts, search engines of your own with a keyword in the address bar (`yt rust`, `gh gunwale`), and export/import of the whole customization as one JSON file without passwords, history or privacy choices.
 - **Links behind the page & their address in a corner:** middle click, `Ctrl`+click and *Open link in new tab* load in the background on the three systems (`Shift` brings the tab to the front), and the address of the link under the pointer shows in a corner, with the host never cut.
 - **Workspaces and sites as apps (`src/workspaces.rs`, `src/webapps.rs`):** save the tabs and groups of a window under a name and open them later, asleep until you click them; and on Windows, *Install site as app…* gives a site a window of its own with shortcuts on the desktop and in the Start menu. Nothing runs while they are closed.
@@ -397,7 +404,7 @@ Up to `1.0-b7.1` that came in every private window and with the *Strict* privacy
 The ad blocker takes them out since `1.0-b8` (tried on Windows), whatever the size of its lists, while *Ads* is on in `Settings → Privacy & security`. YouTube changes how it sends them now and then. New lists don't help with that, a new version of Gunwale does: if you have the newest one and the ads stay, [tell us](https://github.com/Hansolox80/gunwale/issues) the address of the video.
 
 **Can I install extensions, such as an ad blocker?**
-No. On the websites of the Chrome Web Store and of Edge Add-ons, the button that installs one does nothing here. The ad blocker is built in, and `Settings → Site scripts & styles` runs small scripts and styles of your own.
+Yes — **Gunwale Plus** includes a pure-Rust WebExtensions engine at `gunwale://extensions` (no bundled Chromium) that loads unpacked folders, `.zip`, and `.crx` (CRX2/CRX3) packages supporting MV2/MV3 manifests, content scripts/CSS, an isolated `chrome.*`/`browser.*` shim, and `declarativeNetRequest` `block`/`allow` rules compiled into the built-in ad blocker. Complex extensions that require full Chromium-only APIs or persistent service workers may not work completely; live extension IPC bridging and the `gunwale://ext/` resource route are still in progress. The built-in ad blocker and `Settings → Site scripts & styles` are also always available.
 
 **A download asks *Keep* or *Discard*.**
 That happens only with *Warn about dangerous sites and downloads* on: Microsoft SmartScreen doesn't know the file. Keep it if you trust where it comes from.
@@ -467,6 +474,10 @@ All global shortcuts work even while a website has focus, and can be changed in 
 | Preferences | `config.json` | `~/.config/gunwale/config.json` |
 | Last session | `session.json` | `~/.config/gunwale/session.json` |
 | Workspaces (created with the first one) | `workspaces.json` | `~/.config/gunwale/workspaces.json` |
+| Containers & domain rules (created only if edited) | `containers.json` | `~/.config/gunwale/containers.json` |
+| Extensions registry (created only if used) | `extensions.json` | `~/.config/gunwale/extensions.json` |
+| Extracted extensions & storage | `extensions/` | `~/.local/share/gunwale/extensions/` |
+| Isolated container profiles (created only when used) | `containers/<id>/web-data` | `~/.local/share/gunwale/containers/<id>/web-data` |
 | Installed sites (created with the first one) | `apps.json` | `~/.config/gunwale/apps.json` |
 | Site scripts & styles (created only if used) | `userscripts.json` | `~/.config/gunwale/userscripts.json` |
 | History, bookmarks, folders, downloads, zoom, favicons, local stats | `storage.sqlite3` | `~/.local/share/gunwale/storage.sqlite3` |
@@ -526,16 +537,20 @@ src/
   owner_only.rs        Profile folders and files only the user can open (0700 / 0600)
   loads.rs             Which page load of a tab is current (failures of replaced loads are dropped)
   userscripts.rs       Per-domain Custom CSS & isolated JS rules
+  extensions/          Pure-Rust WebExtensions engine (CRX2/CRX3/ZIP, MV2/MV3 manifest, DNR compiler, chrome.* shim)
+  containers.rs        Container Workspaces definitions, domain rules, and isolated profile paths
+  sidebar.rs           Vivaldi/Floorp-style panel rail & Web Panels model (docked/floating, mobile UA)
+  app/extensions.rs    IPC handlers for extensions, container workspaces, and sidebar/web panels
   storage.rs           SQLite WAL (schema v5, cache_size=-256, mmap_size=0)
   tabs.rs, memory.rs, navigation.rs, webview.rs, protocol.rs, ipc.rs, i18n.rs
   favicons.rs, downloads.rs, zoom.rs, page_scripts.rs, wallpaper.rs, pictures.rs
   platform/            Windows (WebView2/DWM), Linux (WebKitGTK), macOS (WKWebView)
 ui/
-  locales/             en, pt-BR, fr & ru (1,753 keys, exact parity tested)
+  locales/             en, pt-BR, fr & ru (1,782 keys, exact parity tested)
   shared/              tokens.css, motion.css, common.js, newtab.js
-  chrome/              Frameless top bar, vertical sidebar, Tab Groups, Split View, clean NTP
+  chrome/              Frameless top bar, panel rail, container switcher, vertical sidebar, Tab Groups, Split View, clean NTP
   overlay/             Shared overlay: popovers, 368px Downloads popover, native context menus, login popups
-  pages/               settings, stats, error (error.css), passwords, welcome, about, bookmarks, history, downloads, timemachine, https_warning, notfound
+  pages/               settings, stats, error (error.css), passwords, extensions (extensions.css), welcome, about, bookmarks, history, downloads, timemachine, https_warning, notfound
 ```
 
 See [`CLAUDE.md`](CLAUDE.md) and [`design.md`](design.md) for architecture and visual conventions.
