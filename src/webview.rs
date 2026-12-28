@@ -1674,16 +1674,7 @@ impl Views {
             .with_navigation_handler(|url| protocol::page_of(&url) == Some(InternalPage::Overlay))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
         let builder = platform::relate_to_chrome(builder, &self.chrome);
-        let uses_default_ctx = kind == ViewKind::Internal
-            || self.is_private
-            || container_id.is_empty()
-            || container_id == crate::containers::DEFAULT_CONTAINER_ID
-            || container_dir.is_none();
-        let builder = if uses_default_ctx {
-            platform::share_engine(builder, &self.chrome)
-        } else {
-            builder
-        };
+        let builder = platform::share_engine(builder, &self.chrome);
         let builder = platform::configure_builder(builder, options);
         let view = self.host.build(&self.window, builder)?;
         self.engine.watch_keys(&view);
