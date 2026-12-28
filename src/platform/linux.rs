@@ -101,8 +101,19 @@ pub struct WebViewHost {
 
 impl WebViewHost {
     pub fn new(window: &Window) -> Self {
+        // WebKit otherwise leaves periodic memory reclamation off in network processes.
+        // Configure it once, before Wry constructs the first website data manager.
+        static NETWORK_MEMORY: std::sync::Once = std::sync::Once::new();
+        NETWORK_MEMORY.call_once(|| {
+            let mut settings = webkit2gtk::MemoryPressureSettings::new();
+            settings.set_memory_limit(1024);
+            settings.set_poll_interval(5.0);
+            webkit2gtk::WebsiteDataManager::set_memory_pressure_settings(&mut settings);
+        });
         let fixed = gtk::Fixed::new();
         let scrolled = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
+        // This is a clipping container. WebKit owns touch scrolling and momentum.
+        scrolled.set_kinetic_scrolling(false);
         scrolled.set_policy(gtk::PolicyType::External, gtk::PolicyType::External);
         scrolled.set_shadow_type(gtk::ShadowType::None);
         scrolled.add(&fixed);
@@ -212,8 +223,11 @@ pub fn let_go(view: WebView) {
     let waiting = Rc::new(Cell::new(Some(view)));
     let answered = Rc::clone(&waiting);
     wv.evaluate_javascript("0", None, None, gio::Cancellable::NONE, move |_| {
-        // Not from inside the engine's own call.
-        glib::idle_add_local_once(move || drop(answered.take()));
+        // Disarm the timeout immediately, even when drawing keeps the idle queue busy.
+        // Destroy the widget outside the engine callback.
+        if let Some(view) = answered.take() {
+            glib::timeout_add_local_once(Duration::ZERO, move || drop(view));
+        }
     });
     glib::timeout_add_local_once(CLOSE_LIMIT, move || {
         if let Some(view) = waiting.take() {
@@ -1409,6 +1423,20 @@ fn cache_model() -> CacheModel {
     }
 }
 
+/// Pause resource caching under critical pressure, including for isolated profiles.
+/// Restore normal caching after recovery.
+pub fn adjust_page_cache(view: &WebView, pressure: Pressure) {
+    let Some(context) = view.webview().context() else { return };
+    let model = match pressure {
+        Pressure::VeryLow => CacheModel::DocumentViewer,
+        Pressure::Low => return, // Avoid toggling back and forth near the critical threshold.
+        Pressure::Fine => cache_model(),
+    };
+    if context.cache_model() != model {
+        context.set_cache_model(model);
+    }
+}
+
 pub struct Engine {
     context: Option<webkit2gtk::WebContext>,
     filter: SharedFilter,
@@ -1482,7 +1510,6 @@ impl Engine {
     /// shared profile context).
     pub fn new(chrome: &WebView, paths: &Paths, downloads: DownloadHooks, rules: NativeFilterFn) -> Self {
         let chrome_wv = chrome.webview();
-        apply_hw_accel_policy(&chrome_wv);
         draw_when_ready(&chrome_wv);
         let context = chrome_wv.context();
         let filter: Rc<RefCell<FilterState>> = Rc::default();
@@ -1705,10 +1732,6 @@ impl Engine {
             super::note_input();
             glib::Propagation::Proceed
         });
-        wv.connect_scroll_event(|_, _| {
-            super::note_input();
-            glib::Propagation::Proceed
-        });
         wv.connect_touch_event(|_, _| {
             super::note_input();
             glib::Propagation::Proceed
@@ -1736,6 +1759,7 @@ impl Engine {
         let signal = Rc::clone(&hooks.signal);
         wv.add_events(gdk::EventMask::SCROLL_MASK | gdk::EventMask::SMOOTH_SCROLL_MASK);
         wv.connect_scroll_event(move |_, event| {
+            super::note_input();
             if !event.state().contains(gdk::ModifierType::CONTROL_MASK) {
                 return glib::Propagation::Proceed;
             }
@@ -1844,16 +1868,6 @@ impl Engine {
     }
 }
 
-/// Use on-demand GPU compositing when hardware acceleration is enabled so flat
-/// chrome/NTP views do not spin up GL/EGL contexts unnecessarily on startup.
-fn apply_hw_accel_policy(wv: &webkit2gtk::WebView) {
-    if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none()
-        && let Some(settings) = WebViewExt::settings(wv)
-    {
-        settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::OnDemand);
-    }
-}
-
 /// Without compositing, the first animation between two states of a page (`startViewTransition`)
 /// or between two pages (`@view-transition`) ends the whole browser, because WebKit has nothing to
 /// draw it with: <https://bugs.webkit.org/show_bug.cgi?id=324730>. Without them pages just change.
@@ -1911,10 +1925,12 @@ fn keep_view_transitions_out(settings: &webkit2gtk::Settings) {
 }
 
 /// Lean per-tab settings: no legacy storage APIs, no hyperlink auditing pings,
-/// on-demand hardware compositing, and native WebGL/WebRTC privacy toggles.
+/// native WebGL/WebRTC privacy toggles and composited scrolling even on plain pages.
 fn tune_settings(wv: &webkit2gtk::WebView, options: Option<EngineOptions>) {
-    apply_hw_accel_policy(wv);
     if let Some(settings) = WebViewExt::settings(wv) {
+        if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none() {
+            settings.set_hardware_acceleration_policy(HardwareAccelerationPolicy::Always);
+        }
         settings.set_enable_hyperlink_auditing(false);
         // IndexedDB: the old Web SQL that this was for is gone from WebKit.
         settings.set_enable_html5_database(options.is_some_and(|opts| opts.site_databases));
@@ -1943,7 +1959,8 @@ fn draw_when_ready(wv: &webkit2gtk::WebView) {
     });
     let ready = Rc::clone(&handlers);
     let loading = wv.connect_load_changed(move |wv, event| {
-        if event == LoadEvent::Started {
+        // The builder can start navigation before these handlers are attached.
+        if matches!(event, LoadEvent::Started | LoadEvent::Committed | LoadEvent::Finished) {
             for handler in ready.take() {
                 wv.disconnect(handler);
             }
@@ -1979,8 +1996,7 @@ fn swipe_when_used(wv: &webkit2gtk::WebView) {
     let swiped = used.clone();
     wv.connect_scroll_event(move |wv, event| {
         let (dx, dy) = event.delta();
-        let touchpad = event.source_device().is_some_and(|d| d.source() == gdk::InputSource::Touchpad);
-        if touchpad && dx.abs() > dy.abs() {
+        if dx.abs() > dy.abs() && event.source_device().is_some_and(|d| d.source() == gdk::InputSource::Touchpad) {
             swiped(wv);
         }
         glib::Propagation::Proceed

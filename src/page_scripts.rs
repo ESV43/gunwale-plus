@@ -265,6 +265,11 @@ pub enum Hiding {
     Names,
 }
 
+/// Install the early stylesheet without matching selectors against a still loading document.
+pub fn hide_before_load(css: &str) -> String {
+    format!("({HIDE_BODY})({},\"mb-page\")", js_string(css))
+}
+
 /// Hide what the rules in `css` name. The answer is for [`parse_hidden`]: how many elements both
 /// sheets hide, and with `look` the classes and ids that the page has.
 ///
@@ -288,6 +293,7 @@ var s=ours().filter(function(s){return s.cssRules[0].selectorText===mark;})[0];\
 if(s&&s.ownerNode)s.ownerNode.textContent=css;else if(s)s.replaceSync(css);else try{\
 s=new CSSStyleSheet;s.replaceSync(css);d.adoptedStyleSheets=[].slice.call(d.adoptedStyleSheets).concat([s]);\
 }catch(_){s=d.createElement('style');s.setAttribute('data-mb','');s.textContent=css;(d.head||d.documentElement).appendChild(s);}}\
+if(look===undefined)return;\
 var q=[];ours().forEach(function(s){for(var r=s.cssRules,i=1;i<r.length;i++)q.push(r[i].selectorText);});\
 if(q.length)n=d.querySelectorAll(q.join()).length;\
 if(look){var w=d.querySelectorAll('[class],[id]');for(var i=0;i<w.length&&i<20000&&c.size+k.size<4000;i++){\
@@ -341,9 +347,9 @@ pub fn parse_hidden(json: &str) -> Hidden {
 /// The page can't gain anything by lying: the answer only feeds the
 /// blocked counter of its own tab.
 pub const BLOCK_PROBE: &str = "(function(){var out=[],seen={};\
-function add(u,k){if(typeof u!=='string'||!/^https?:/i.test(u)||seen[u])return;seen[u]=1;if(out.length<800)out.push([u,k]);}\
+function add(u,k){if(out.length>=800||typeof u!=='string'||u.length>4096||!/^https?:/i.test(u)||seen[u])return;seen[u]=1;out.push([u,k]);}\
 try{var q=document.querySelectorAll('script[src],img,iframe[src],frame[src],link[href],source[src],video[src],audio[src],embed[src],object[data],input[type=image]');\
-for(var i=0;i<q.length;i++){var e=q[i],t=e.tagName;\
+for(var i=0;i<q.length&&out.length<800;i++){var e=q[i],t=e.tagName;\
 if(t==='SCRIPT')add(e.src,'s');\
 else if(t==='IMG'||t==='INPUT'){add(e.src,'i');add(e.currentSrc,'i');}\
 else if(t==='IFRAME'||t==='FRAME')add(e.src,'f');\

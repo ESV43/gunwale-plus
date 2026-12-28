@@ -16,7 +16,7 @@ pub mod zip;
 
 use std::collections::HashMap;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -496,91 +496,102 @@ impl ExtensionStore {
 
             let ext_dir = extensions_dir.join(&ext.dir_name);
             let base_url = format!("{PROTOCOL_SCHEME}://ext/");
-            let needs_js = matching.iter().any(|cs| !cs.js.is_empty());
-            // Skip reading storage.json and serializing manifest.json for CSS-only extensions.
-            let (storage_json, manifest_json) = if needs_js {
-                (
-                    serde_json::to_string(&self.read_storage(extensions_dir, &ext.id))
-                        .unwrap_or_else(|_| "{}".to_string()),
-                    serde_json::to_string(manifest).unwrap_or_else(|_| "{}".to_string()),
-                )
-            } else {
-                (String::new(), String::new())
-            };
-
+            // Initialize the API once per frame scope. Repeating the manifest and up to
+            // 5 MiB of storage for every matching entry can dwarf the scripts themselves.
+            let mut initialized = [false; 2];
+            let mut setup = None;
+            // The per-page limit spans all matching entries, including subframe scripts.
+            let (mut css_left, mut js_left) = (MAX_SCRIPT_BYTES, MAX_SCRIPT_BYTES);
             for cs in matching {
-                let mut css_buf = String::new();
-                for css_rel in &cs.css {
-                    if let Ok(clean) = zip::sanitize_entry_path(css_rel.trim_start_matches('/'))
-                        && let Ok(text) = fs::read_to_string(ext_dir.join(clean))
-                    {
-                        if css_buf.len() + text.len() > MAX_SCRIPT_BYTES {
-                            break;
-                        }
-                        css_buf.push_str(&text);
-                        css_buf.push('\n');
-                    }
-                }
-
-                let mut js_buf = String::new();
-                for js_rel in &cs.js {
-                    if let Ok(clean) = zip::sanitize_entry_path(js_rel.trim_start_matches('/'))
-                        && let Ok(text) = fs::read_to_string(ext_dir.join(clean))
-                    {
-                        if js_buf.len() + text.len() > MAX_SCRIPT_BYTES {
-                            break;
-                        }
-                        js_buf.push_str(&text);
-                        js_buf.push_str("\n;\n");
-                    }
-                }
+                let css_buf = content_files(&ext_dir, &cs.css, &mut css_left, "\n");
+                let js_buf = content_files(&ext_dir, &cs.js, &mut js_left, "\n;\n");
 
                 if css_buf.is_empty() && js_buf.is_empty() {
                     continue;
                 }
 
-                let mut snippet = String::new();
+                let output = if cs.all_frames { &mut bundle.all_frames } else { &mut bundle.main_frame };
                 if !css_buf.is_empty() {
-                    snippet.push_str(&style(&format!("ext-{}", ext.id), &css_buf, true));
-                    snippet.push('\n');
+                    output.push_str(&style(&format!("ext-{}", ext.id), &css_buf, true));
+                    output.push_str(";\n");
                 }
-                if !js_buf.is_empty() {
-                    let runner = format!(
-                        "(function(){{\n\
-                        const __make = {POLYFILL_JS};\n\
-                        const __bridge = {{\n\
-                          baseUrl: {base},\n\
-                          send: function(){{ return Promise.resolve(undefined); }},\n\
-                          persistStorage: function(){{}},\n\
-                        }};\n\
-                        const chrome = __make({id}, {manifest_json}, {storage_json}, {{}}, __bridge);\n\
-                        const browser = chrome;\n\
-                        {body}\n\
-                        }})();\n",
-                        base = js_string(&base_url),
-                        id = js_string(&ext.id),
-                        body = match cs.run_at {
-                            RunAt::DocumentStart => js_buf,
-                            RunAt::DocumentEnd => format!(
-                                "if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){{\n{js_buf}\n}}, {{ once: true }}); else {{\n{js_buf}\n}}"
-                            ),
-                            RunAt::DocumentIdle => format!(
-                                "if (document.readyState === 'complete') {{\n{js_buf}\n}} else window.addEventListener('load', function(){{\n{js_buf}\n}}, {{ once: true }});"
-                            ),
-                        }
-                    );
-                    snippet.push_str(&runner);
+                if js_buf.is_empty() {
+                    continue;
                 }
-
-                if cs.all_frames {
-                    bundle.all_frames.push_str(&snippet);
-                } else {
-                    bundle.main_frame.push_str(&snippet);
+                let started = &mut initialized[usize::from(cs.all_frames)];
+                if !*started {
+                    let prelude = setup.get_or_insert_with(|| {
+                        let storage = self.read_storage(extensions_dir, &ext.id);
+                        let manifest = serde_json::to_string(manifest).unwrap_or_else(|_| "{}".to_string());
+                        format!(
+                            "(function(){{\n\
+                            const __make = {POLYFILL_JS};\n\
+                            const __bridge = {{\n\
+                              baseUrl: {base},\n\
+                              send: function(){{ return Promise.resolve(undefined); }},\n\
+                              persistStorage: function(){{}},\n\
+                            }};\n\
+                            const chrome = __make({id}, {manifest}, {storage}, {{}}, __bridge);\n\
+                            const browser = chrome;\n",
+                            base = js_string(&base_url),
+                            id = js_string(&ext.id),
+                        )
+                    });
+                    output.push_str(prelude);
+                    *started = true;
+                }
+                // Keep each entry's declarations local and include its source only once.
+                output.push_str("(function(){\n");
+                if cs.run_at != RunAt::DocumentStart {
+                    output.push_str("const run = function(){\n");
+                }
+                output.push_str(&js_buf);
+                match cs.run_at {
+                    RunAt::DocumentStart => {}
+                    RunAt::DocumentEnd => output.push_str(
+                        "\n};\nif (document.readyState === 'loading') \
+                        document.addEventListener('DOMContentLoaded', run, { once: true }); else run();"
+                    ),
+                    RunAt::DocumentIdle => output.push_str(
+                        "\n};\nif (document.readyState === 'complete') run(); \
+                        else window.addEventListener('load', run, { once: true });"
+                    ),
+                }
+                output.push_str("\n})();\n");
+            }
+            for (started, output) in initialized.into_iter().zip([&mut bundle.main_frame, &mut bundle.all_frames]) {
+                if started {
+                    output.push_str("})();\n");
                 }
             }
         }
         bundle
     }
+}
+
+/// Read whole files only. A large file should not allocate its full size on the UI thread.
+fn content_files(dir: &Path, names: &[String], remaining: &mut usize, separator: &str) -> String {
+    let mut out = String::new();
+    for name in names {
+        if *remaining == 0 {
+            break;
+        }
+        let Ok(path) = zip::sanitize_entry_path(name.trim_start_matches('/')) else { continue };
+        let Ok(file) = fs::File::open(dir.join(path)) else { continue };
+        let start = out.len();
+        match file.take(*remaining as u64 + 1).read_to_string(&mut out) {
+            Ok(n) if n <= *remaining => {
+                *remaining -= n;
+                out.push_str(separator);
+            }
+            Ok(_) => {
+                out.truncate(start);
+                break;
+            }
+            Err(_) => out.truncate(start),
+        }
+    }
+    out
 }
 
 fn storage_file(extensions_dir: &Path, id: &str) -> PathBuf {

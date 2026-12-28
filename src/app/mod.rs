@@ -1185,7 +1185,7 @@ impl Browser {
             number,
             leads,
             last_session_save: now,
-            next_memory_check: now + memory::CHECK_INTERVAL,
+            next_memory_check: now,
             updates: Updates::default(),
             restarting: false,
             restart_helper: None,
@@ -3685,7 +3685,7 @@ impl Browser {
             // They come in a moment, long before the page is complete.
             self.adblock.load();
         } else if let Some(css) = self.adblock.cosmetic_css_for(url) {
-            self.views.eval_tab(tab, &page_scripts::hide(Some(&css), Hiding::Page, false));
+            self.views.eval_tab(tab, &page_scripts::hide_before_load(&css));
         }
     }
 
@@ -5830,13 +5830,26 @@ impl Browser {
         }
 
         self.rest_app();
-        // Memory Saver only needs a timer when enabled AND there is at least one awake background tab.
+        // A single large website can exhaust memory even when there are no tabs to put to sleep.
         let has_bg_awake = self.tabs.tabs().iter().any(|t| t.state == TabState::Background && !is_new_tab(&t.url));
         let policy = self.effective_sleep_policy();
-        if has_bg_awake && policy.needs_timer() {
+        let watch_cache = cfg!(target_os = "linux") && self.views.awake().any(|(_, kind)| kind == ViewKind::Web);
+        if watch_cache || (has_bg_awake && policy.needs_timer()) {
             if now >= self.next_memory_check {
-                self.next_memory_check = now + memory::CHECK_INTERVAL;
-                let pressure = if policy.sooner_when_low { platform::memory_pressure() } else { Default::default() };
+                self.next_memory_check = now + if watch_cache || policy.sooner_when_low {
+                    Duration::from_secs(5)
+                } else {
+                    memory::CHECK_INTERVAL
+                };
+                let pressure = if watch_cache || policy.sooner_when_low {
+                    platform::memory_pressure()
+                } else {
+                    Default::default()
+                };
+                #[cfg(target_os = "linux")]
+                if watch_cache {
+                    self.views.adjust_page_caches(pressure);
+                }
                 let due = memory::tabs_due_for_sleep(self.tabs.tabs(), &policy, pressure, now);
                 if !due.is_empty() {
                     tracing::debug!("{} tab(s) to sleep, memory of the computer: {pressure:?}", due.len());

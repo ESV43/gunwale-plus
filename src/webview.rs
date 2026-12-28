@@ -857,6 +857,19 @@ impl Views {
         self.tabs.len()
     }
 
+    #[cfg(target_os = "linux")]
+    pub fn adjust_page_caches(&self, pressure: crate::memory::Pressure) {
+        platform::adjust_page_cache(&self.chrome, pressure);
+        if !self.container_contexts.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            for tab in self.tabs.values() {
+                if tab.container_id != crate::containers::DEFAULT_CONTAINER_ID && seen.insert(&tab.container_id) {
+                    platform::adjust_page_cache(&tab.view, pressure);
+                }
+            }
+        }
+    }
+
     /// Return the isolated `WebContext` for a container, lazily creating it on first use.
     /// The `"default"` container (or `container_dir == None`) always reuses the main shared context.
     fn context_for_container(
@@ -1152,7 +1165,7 @@ impl Views {
     fn remove_tab_view(&mut self, id: TabId, end: fn(WebView)) -> bool {
         let view = self.tabs.remove(&id);
         let removed = view.is_some();
-        if let Some(TabView { owner, view, .. }) = view {
+        if let Some(TabView { owner, view, kind, .. }) = view {
             if platform::has_downloads(&view) {
                 owner.set(NO_TAB);
                 platform::set_background(&view, true, false);
@@ -1160,6 +1173,10 @@ impl Views {
                     tracing::warn!("a page could not be put away for its download: {e}");
                 }
                 self.parked.push(view);
+            } else if kind == ViewKind::Internal {
+                // Related WebKit views share the toolbar's process. Never let the
+                // timeout for an unresponsive website terminate that process.
+                drop(view);
             } else {
                 end(view);
             }
