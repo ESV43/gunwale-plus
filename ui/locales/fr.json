@@ -59,7 +59,8 @@
     "capture": "Enregistrer une image de cette page",
     "tabCountOne": "{count} onglet ouvert. Cliquez pour rechercher un onglet.",
     "tabCountOther": "{count} onglets ouverts. Cliquez pour rechercher un onglet.",
-    "timeMachine": "Machine à remonter le temps"
+    "timeMachine": "Machine à remonter le temps",
+    "extensions": "Extensions"
   },
   "tabs": {
     "groupDefaultName": "Groupe",
@@ -170,7 +171,8 @@
       "about": "À propos",
       "newTab": "Page Nouvel onglet",
       "tabs": "Onglets et navigation",
-      "search": "Recherche et raccourcis"
+      "search": "Recherche et raccourcis",
+      "extensions": "Extensions"
     },
     "search": {
       "placeholder": "Rechercher un paramètre",
@@ -1909,6 +1911,7 @@
     "privateDisabled": "Les extensions sont désactivées en navigation privée.",
     "enabled": "Activée",
     "disabled": "Désactivée",
-    "remove": "Supprimer"
+    "remove": "Supprimer",
+    "manage": "Gérer les extensions"
   }
 }

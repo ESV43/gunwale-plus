@@ -2817,6 +2817,13 @@
     return { render: render, show: function () { MB.send({ cmd: "getUserscripts" }); } };
   };
 
+  SECTIONS.extensions = function () {
+    onClick("open-extensions-manager", function () {
+      MB.send({ cmd: "openPage", page: "extensions" });
+    });
+    return { render: function () {} };
+  };
+
   // ------------------------------------------------------------------
   // 12. Import & export
   // ------------------------------------------------------------------

@@ -50,6 +50,7 @@
     splitDropCue: $("split-drop-cue"),
     energyIndicator: $("energy-indicator"),
     newPrivate: $("new-private"),
+    extensions: $("extensions-btn"),
     updatePill: $("update-pill"),
     updateOpen: $("update-open"),
     updateDismiss: $("update-dismiss"),
@@ -1686,6 +1687,7 @@
   });
   els.home.addEventListener("click", function () { MB.send({ cmd: "home" }); });
   els.newPrivate.addEventListener("click", function () { MB.send({ cmd: "newPrivateWindow" }); });
+  els.extensions.addEventListener("click", function () { MB.send({ cmd: "openPage", page: "extensions" }); });
   els.splitSwap.addEventListener("click", function () { MB.send({ cmd: "swapSplitView" }); });
   els.splitClose.addEventListener("click", function () { MB.send({ cmd: "exitSplitView" }); });
   els.bookmarksBtn.addEventListener("click", function () { MB.send({ cmd: "openPage", page: "bookmarks" }); });

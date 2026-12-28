@@ -59,7 +59,8 @@
     "capture": "Salvar uma imagem desta página",
     "tabCountOne": "{count} aba aberta. Clique para pesquisar abas.",
     "tabCountOther": "{count} abas abertas. Clique para pesquisar abas.",
-    "timeMachine": "Máquina do Tempo"
+    "timeMachine": "Máquina do Tempo",
+    "extensions": "Extensões"
   },
   "tabs": {
     "groupDefaultName": "Grupo",
@@ -170,7 +171,8 @@
       "about": "Sobre",
       "newTab": "Página Nova aba",
       "tabs": "Abas e navegação",
-      "search": "Pesquisa e atalhos"
+      "search": "Pesquisa e atalhos",
+      "extensions": "Extensões"
     },
     "search": {
       "placeholder": "Buscar configurações",
@@ -1909,6 +1911,7 @@
     "privateDisabled": "Extensões ficam desativadas em janelas privadas.",
     "enabled": "Ativa",
     "disabled": "Desativada",
-    "remove": "Remover"
+    "remove": "Remover",
+    "manage": "Gerenciar extensões"
   }
 }

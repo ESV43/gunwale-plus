@@ -59,7 +59,8 @@
     "capture": "Save a picture of this page",
     "tabCountOne": "{count} open tab. Click to search tabs.",
     "tabCountOther": "{count} open tabs. Click to search tabs.",
-    "timeMachine": "Time Machine"
+    "timeMachine": "Time Machine",
+    "extensions": "Extensions"
   },
   "tabs": {
     "groupDefaultName": "Group",
@@ -170,7 +171,8 @@
       "about": "About",
       "newTab": "New Tab page",
       "tabs": "Tabs & browsing",
-      "search": "Search & shortcuts"
+      "search": "Search & shortcuts",
+      "extensions": "Extensions"
     },
     "search": {
       "placeholder": "Search settings",
@@ -1909,6 +1911,7 @@
     "privateDisabled": "Extensions are disabled in Private windows.",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "remove": "Remove"
+    "remove": "Remove",
+    "manage": "Manage extensions"
   }
 }

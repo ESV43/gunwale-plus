@@ -1245,6 +1245,7 @@ button.pill:hover {
 :root[data-layout="compact"] :is(#tab-count, #tab-search, #bookmarks-btn, #split-btn, #capture, #time-machine) { order: 11; }
 :root[data-layout="compact"] #downloads { order: 12; }
 :root[data-layout="compact"] #new-private { order: 13; }
+:root[data-layout="compact"] #extensions-btn { order: 14; }
 :root[data-layout="compact"] #stats-btn { order: 15; }
 :root[data-layout="compact"] #settings { order: 16; }
 :root[data-layout="compact"] #window-controls { order: 20; margin-top: 0; }
@@ -1844,7 +1845,7 @@ button.pill:hover {
    gives way is reachable elsewhere: shortcuts, Settings and the New Tab menu. */
 
 @media (max-width: 1160px) {
-  :root[data-layout="compact"] :is(#stats-btn, #new-private, #energy-indicator, #sleep-indicator, #tab-count, #bookmarks-btn, #split-btn, #capture, #time-machine) {
+  :root[data-layout="compact"] :is(#stats-btn, #new-private, #extensions-btn, #energy-indicator, #sleep-indicator, #tab-count, #bookmarks-btn, #split-btn, #capture, #time-machine) {
     display: none;
   }
 }
@@ -1884,7 +1885,7 @@ button.pill:hover {
 
 /* Side tabs leave the bar to the toolbar, so its buttons give way much later. */
 @media (max-width: 680px) {
-  :root:not([data-layout="compact"], [data-layout="standard"]) :is(#stats-btn, #new-private, #split-swap, #tab-search) {
+  :root:not([data-layout="compact"], [data-layout="standard"]) :is(#stats-btn, #new-private, #extensions-btn, #split-swap, #tab-search) {
     display: none;
   }
 }
