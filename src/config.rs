@@ -2561,6 +2561,7 @@ mod tests {
                     group: Some(0),
                     omnibox_draft: Some("half typed".into()),
                     search_draft: None,
+                    container_id: "work".into(),
                 },
                 SessionTab { url: branding::internal_url("newtab"), ..Default::default() },
             ],
