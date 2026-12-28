@@ -174,12 +174,11 @@ fn find_eocd(zip: &[u8]) -> Result<usize, ArchiveError> {
     let min_pos = zip.len().saturating_sub(22 + u16::MAX as usize);
     let mut pos = zip.len() - 22;
     loop {
-        if read_u32(zip, pos) == Some(EOCD_SIG) {
-            if let Some(comment_len) = read_u16(zip, pos + 20)
-                && pos.checked_add(22).and_then(|v| v.checked_add(comment_len as usize)) == Some(zip.len())
-            {
-                return Ok(pos);
-            }
+        if read_u32(zip, pos) == Some(EOCD_SIG)
+            && let Some(comment_len) = read_u16(zip, pos + 20)
+            && pos.checked_add(22).and_then(|v| v.checked_add(comment_len as usize)) == Some(zip.len())
+        {
+            return Ok(pos);
         }
         if pos == min_pos {
             break;

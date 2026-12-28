@@ -40,12 +40,12 @@ const PROTECTIONS: [&str; 25] = [
 ];
 
 /// Where each part of the settings is counted.
-const LOOK: [&str; 4] = ["appearance", "defaultZoom", "newTab", "quickLinks"];
+const LOOK: [&str; 5] = ["appearance", "defaultZoom", "newTab", "quickLinks", "sidebar"];
 const USE: [&str; 10] = [
     "tabs", "shortcuts", "language", "performance", "autofill", "downloads", "startupBehavior", "startupPages",
     "homePage", "siteDatabases",
 ];
-const SAFETY: [&str; 5] = ["privacy", "adblock", "updates", "search", "timeMachine"];
+const SAFETY: [&str; 6] = ["privacy", "adblock", "updates", "search", "timeMachine", "activeContainer"];
 
 /// What a file brings.
 #[derive(Debug, PartialEq)]

@@ -48,6 +48,7 @@ fn every_text_that_is_asked_for_exists() {
     let (mut seen, mut missing) = (0, Vec::new());
     for path in sources {
         let text = fs::read_to_string(&path).unwrap();
+        let extension_source = path.starts_with(root.join("src/extensions"));
         // The Time Machine asks through `t(key)` and `many(key, n)`, which put this in front.
         let short = text.contains("MB.t(\"timeMachine.\" + key");
         let mut before = "";
@@ -70,6 +71,13 @@ fn every_text_that_is_asked_for_exists() {
             let plain = |word: &&str| word.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
             if words.iter().all(plain) {
                 for word in words.into_iter().filter(|word| looks_like_a_name(word)) {
+                    // Extension API names and bridge messages overlap with locale namespaces.
+                    if extension_source
+                        && ((before.ends_with("bridge.send(") && word.starts_with("tabs."))
+                            || matches!(word, "chrome.action.setBadgeText" | "chrome.storage" | "chrome.storage.local.set"))
+                    {
+                        continue;
+                    }
                     if !texts.contains(word.split('.').next().unwrap_or_default()) {
                         continue;
                     }
