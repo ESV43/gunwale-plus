@@ -207,8 +207,6 @@ struct TabView {
     cut: Cell<platform::Cut>,
     /// Whether it has [`crate::video_ads::script`].
     has_video_script: bool,
-    /// Container isolation profile ID (`"default"` uses the shared `WebContext`).
-    container_id: String,
     gestures: Rc<Gestures>,
 }
 
@@ -283,8 +281,6 @@ pub struct Views {
     engine: Engine,
     /// Of every normal window.
     context: Rc<RefCell<WebContext>>,
-    /// Lazy isolated per-container `WebContext` instances (empty when only `"default"` is used).
-    container_contexts: HashMap<String, Rc<RefCell<WebContext>>>,
     host: WebViewHost,
     pub window: Window,
     window_id: WindowId,
@@ -476,10 +472,11 @@ fn new_tab_handler(
 /// The first key that writes in a field is told too, once for each page and without the key: the Memory
 /// Saver has to know that there may be something to lose.
 /// Where the engine doesn't say how a link was clicked, the page does ([`LINK_CLICK_SCRIPT`]).
-fn shortcut_script(token: &str, used_until: u64) -> String {
+fn shortcut_script(token: &str, used_until: u64, store: bool) -> String {
     page_script(
         token,
-        if platform::TELLS_LINK_CLICKS { "" } else { LINK_CLICK_SCRIPT },
+        &[if platform::TELLS_LINK_CLICKS { "" } else { LINK_CLICK_SCRIPT },
+          if store { include_str!("extensions/webstore.js") } else { "" }].concat(),
         if platform::SHOWS_BEFORE_DRAWING { DRAWN_SCRIPT } else { "" },
         &if platform::SEES_INPUT { String::new() } else { used_script(used_until) },
     )
@@ -656,7 +653,6 @@ impl Views {
             chrome,
             engine,
             context,
-            container_contexts: HashMap::new(),
             host,
             window,
             window_id,
@@ -860,73 +856,6 @@ impl Views {
     #[cfg(target_os = "linux")]
     pub fn adjust_page_caches(&self, pressure: crate::memory::Pressure) {
         platform::adjust_page_cache(&self.chrome, pressure);
-        if !self.container_contexts.is_empty() {
-            let mut seen = std::collections::HashSet::new();
-            for tab in self.tabs.values() {
-                if tab.container_id != crate::containers::DEFAULT_CONTAINER_ID && seen.insert(&tab.container_id) {
-                    platform::adjust_page_cache(&tab.view, pressure);
-                }
-            }
-        }
-    }
-
-    /// Return the isolated `WebContext` for a container, lazily creating it on first use.
-    /// The `"default"` container (or `container_dir == None`) always reuses the main shared context.
-    fn context_for_container(
-        &mut self,
-        container_id: &str,
-        container_dir: Option<&std::path::Path>,
-    ) -> Rc<RefCell<WebContext>> {
-        if self.is_private
-            || container_id.is_empty()
-            || container_id == crate::containers::DEFAULT_CONTAINER_ID
-        {
-            return Rc::clone(&self.context);
-        }
-        let Some(dir) = container_dir else {
-            return Rc::clone(&self.context);
-        };
-        if let Some(existing) = self.container_contexts.get(container_id) {
-            return Rc::clone(existing);
-        }
-        let _ = std::fs::create_dir_all(dir);
-        let ctx = Rc::new(RefCell::new(WebContext::new(Some(dir.to_path_buf()))));
-        self.container_contexts.insert(container_id.to_string(), Rc::clone(&ctx));
-        ctx
-    }
-
-    /// Release any idle container `WebContext` instances no longer referenced by awake tabs.
-    /// Automatically frees isolated engine process trees back to the OS when a container sleeps.
-    pub fn release_idle_containers(&mut self) {
-        if self.container_contexts.is_empty() {
-            return;
-        }
-        let active: std::collections::HashSet<&str> = self
-            .tabs
-            .values()
-            .filter(|t| t.kind == ViewKind::Web && t.container_id != crate::containers::DEFAULT_CONTAINER_ID)
-            .map(|t| t.container_id.as_str())
-            .collect();
-        self.container_contexts.retain(|id, ctx| active.contains(id.as_str()) || Rc::strong_count(ctx) > 1);
-        if self.container_contexts.is_empty() {
-            self.container_contexts.shrink_to_fit();
-        }
-    }
-
-    /// Force-release one container's `WebContext` (used before wiping its directory on disk).
-    pub fn release_container(&mut self, container_id: &str) -> bool {
-        if container_id.is_empty() || container_id == crate::containers::DEFAULT_CONTAINER_ID {
-            return false;
-        }
-        let in_use = self.tabs.values().any(|t| t.kind == ViewKind::Web && t.container_id == container_id);
-        if in_use {
-            return false;
-        }
-        let removed = self.container_contexts.remove(container_id).is_some();
-        if self.container_contexts.is_empty() {
-            self.container_contexts.shrink_to_fit();
-        }
-        removed
     }
 
     /// Create the web view for a tab (new tab, waking a sleeping one, or a
@@ -943,13 +872,11 @@ impl Views {
         privacy_script: &str,
         video_script: &str,
         inject_login_detector: bool,
-        container_id: &str,
-        container_dir: Option<&std::path::Path>,
     ) -> Result<(), ViewError> {
         let kind = ViewKind::for_url(display_url);
         let view_id = ViewId::next();
         let token = new_token();
-        let shortcuts = shortcut_script(&token, self.used_until);
+        let shortcuts = shortcut_script(&token, self.used_until, kind == ViewKind::Web && !self.is_private);
         let options = EngineOptions {
             switches: self.switches,
             is_chrome: false,
@@ -972,11 +899,7 @@ impl Views {
         let (load_proxy, load_owner, fresh) = (self.proxy.clone(), Rc::clone(&owner), Rc::clone(&gestures));
         let (nav_proxy, nav_owner) = (self.proxy.clone(), Rc::clone(&owner));
 
-        let context = if kind == ViewKind::Internal {
-            Rc::clone(&self.context)
-        } else {
-            self.context_for_container(container_id, container_dir)
-        };
+        let context = Rc::clone(&self.context);
         // Websites get nothing from it, and WebView2 would answer every address that starts with
         // `https://<scheme>.` with it, real websites too.
         let register =
@@ -1103,16 +1026,7 @@ impl Views {
             let may_load = Rc::clone(&may_load);
             builder = builder.with_navigation_handler(move |url| may_load(&url));
         }
-        let uses_default_ctx = kind == ViewKind::Internal
-            || self.is_private
-            || container_id.is_empty()
-            || container_id == crate::containers::DEFAULT_CONTAINER_ID
-            || container_dir.is_none();
-        let builder = if uses_default_ctx {
-            platform::share_engine(builder, &self.chrome)
-        } else {
-            builder
-        };
+        let builder = platform::share_engine(builder, &self.chrome);
         let builder = platform::configure_builder(builder, options);
         let view = self.host.build(&self.window, builder)?;
         platform::decide_navigation(&view, may_load, Rc::clone(&hooks.signal));
@@ -1138,11 +1052,6 @@ impl Views {
                 cut: Cell::default(),
                 bounds: Cell::new(bounds),
                 has_video_script: !video_script.is_empty(),
-                container_id: if uses_default_ctx {
-                    crate::containers::DEFAULT_CONTAINER_ID.to_string()
-                } else {
-                    container_id.to_string()
-                },
                 gestures,
             },
         );
@@ -1184,9 +1093,6 @@ impl Views {
         }
         if removed && self.tabs.capacity() > self.tabs.len().saturating_mul(4) + 16 {
             self.tabs.shrink_to_fit();
-        }
-        if removed {
-            self.release_idle_containers();
         }
         removed
     }
@@ -2034,7 +1940,7 @@ mod tests {
 
     #[test]
     fn shortcut_script_embeds_the_token() {
-        let s = shortcut_script("abc123", 0);
+        let s = shortcut_script("abc123", 0, false);
         assert!(s.contains("\"abc123\""));
         assert!(s.contains("isTrusted"));
         assert!(s.contains("window.opener"), "popups get no shortcuts");
@@ -2110,7 +2016,7 @@ mod tests {
         strict.apply_profile(PrivacyProfile::Strict);
         let look = crate::link_preview::Look::of(WindowThemeColors::default());
         let scripts = [
-            shortcut_script("abc123", unix_millis() + 60_000),
+            shortcut_script("abc123", unix_millis() + 60_000, false),
             crate::link_preview::script(look, false),
             crate::autofill::build_login_detector_script("abc123"),
             build_protection_script(&strict, None, 1),

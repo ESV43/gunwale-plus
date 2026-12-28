@@ -32,7 +32,6 @@ struct TabInfo<'a> {
     audio: bool,
     muted: bool,
     group_id: Option<TabGroupId>,
-    container_id: &'a str,
 }
 
 #[derive(Serialize)]
@@ -154,9 +153,6 @@ struct ChromeState<'a> {
     /// The page in front was saved before.
     has_snapshots: bool,
     active_panel: Option<&'static str>,
-    sidebar: &'a crate::sidebar::SidebarPrefs,
-    active_container: &'a str,
-    containers: &'a [crate::containers::Container],
     #[serde(skip_serializing_if = "Vec::is_empty")]
     extensions: Vec<crate::extensions::ChromeExtensionBadge>,
     bookmarks_bar: Vec<BarItem<'a>>,
@@ -301,7 +297,6 @@ impl Browser {
                     audio: t.playing_audio,
                     muted: t.muted,
                     group_id: t.group_id,
-                    container_id: &t.container_id,
                 })
                 .collect(),
             active_id: self.tabs.active_id(),
@@ -363,9 +358,6 @@ impl Browser {
             downloads,
             has_snapshots: web && self.has_snapshots(),
             active_panel,
-            sidebar: &self.config.sidebar,
-            active_container: &self.config.active_container,
-            containers: &self.containers.containers,
             extensions: self.extensions.chrome_badges(),
             bookmarks_bar: bar,
             update,

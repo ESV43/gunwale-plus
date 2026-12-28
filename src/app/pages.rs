@@ -236,6 +236,7 @@ impl Browser {
                 "appearance": appearance,
                 "isPrivate": self.is_private(),
                 "extensions": self.extensions.summaries(),
+                "review": self.store_review.as_ref().filter(|r| r.tab == tab).map(|r| r.payload()),
             }),
             Capability::ErrorPage => self.error_state_payload(tab),
             Capability::Chrome | Capability::Overlay | Capability::Web => json!({ "type": "state" }),

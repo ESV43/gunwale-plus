@@ -8,11 +8,11 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
 /// Maximum number of entries allowed inside an extension archive.
-pub const MAX_ENTRIES: usize = 512;
+pub const MAX_ENTRIES: usize = 4096;
 /// Maximum uncompressed size of any single file (8 MiB).
 pub const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
-/// Maximum total uncompressed size of an extension archive (32 MiB).
-pub const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
+/// Maximum total uncompressed size of an extension archive (64 MiB).
+pub const MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 /// Maximum raw `.crx` / `.zip` file size read from disk (24 MiB).
 pub const MAX_ARCHIVE_BYTES: u64 = 24 * 1024 * 1024;
 

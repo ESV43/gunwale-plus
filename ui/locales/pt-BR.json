@@ -1893,6 +1893,10 @@
     "tabsOther": "{count} abas"
   },
   "extensions": {
+    "checking": "Verificando extensão…",
+    "requested": "Acesso solicitado",
+    "cancel": "Cancelar",
+    "compatibility": "Algumas APIs do Chrome estão indisponíveis. Extensões com tarefas em segundo plano podem não funcionar. Recarregue as páginas após instalar.",
     "title": "Extensões",
     "heading": "Extensões",
     "subtitle": "Instale pastas descompactadas ou pacotes .zip/.crx direto no motor do sistema — sem navegador extra em segundo plano.",
@@ -1906,25 +1910,5 @@
     "enabled": "Ativa",
     "disabled": "Desativada",
     "remove": "Remover"
-  },
-  "sidebar": {
-    "tabs": "Abas",
-    "bookmarks": "Favoritos",
-    "history": "Histórico",
-    "downloads": "Downloads",
-    "notes": "Notas",
-    "extensions": "Extensões",
-    "toggleMode": "Alternar painel fixo ou flutuante",
-    "addWebPanel": "Adicionar painel web"
-  },
-  "containers": {
-    "title": "Contêineres",
-    "default": "Padrão",
-    "personal": "Pessoal",
-    "work": "Trabalho",
-    "banking": "Banco",
-    "shopping": "Compras",
-    "reopenIn": "Reabrir aba no contêiner",
-    "clearData": "Limpar dados do contêiner"
   }
 }

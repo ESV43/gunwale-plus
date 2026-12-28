@@ -13,6 +13,7 @@
 pub mod dnr;
 pub mod manifest;
 pub mod zip;
+pub mod webstore;
 
 use std::collections::HashMap;
 use std::fs;
@@ -109,7 +110,7 @@ pub enum ExtensionSource {
     Crx,
 }
 
-/// Summary DTO pushed to `gunwale://extensions` and the sidebar Extensions panel.
+/// Summary DTO pushed to `gunwale://extensions`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionSummary {
@@ -148,8 +149,12 @@ impl InjectionBundle {
 /// Derive a deterministic 32-character Chrome-style extension ID (`a`..=`p`).
 pub fn derive_id(seed: &[u8]) -> String {
     let hash = Sha256::digest(seed);
+    encode_id(&hash[..16])
+}
+
+fn encode_id(hash: &[u8]) -> String {
     let mut id = String::with_capacity(32);
-    for byte in &hash[..16] {
+    for byte in hash {
         id.push((b'a' + (byte >> 4)) as char);
         id.push((b'a' + (byte & 0x0f)) as char);
     }
@@ -170,6 +175,25 @@ pub struct ExtensionStore {
     pub extensions: Vec<InstalledExtension>,
     #[serde(skip)]
     manifests: HashMap<String, Manifest>,
+}
+
+fn entry_for(manifest: &Manifest, id: String, source_kind: ExtensionSource) -> InstalledExtension {
+    InstalledExtension {
+        id: id.clone(),
+        name: manifest.name.clone(),
+        version: manifest.version.clone(),
+        description: manifest.description.clone(),
+        manifest_version: manifest.manifest_version,
+        enabled: true,
+        dir_name: id,
+        source_kind,
+        permissions: manifest.display_permissions(),
+        popup_path: manifest.popup_path().map(str::to_string),
+        options_path: manifest.options_path().map(str::to_string),
+        icon_path: manifest.best_icon().map(str::to_string),
+        badge_text: None,
+        badge_color: None,
+    }
 }
 
 impl ExtensionStore {
@@ -324,23 +348,7 @@ impl ExtensionStore {
             let _ = fs::remove_dir_all(&dest_dir);
         })?;
 
-        let entry = InstalledExtension {
-            id: id.clone(),
-            name: manifest.name.clone(),
-            version: manifest.version.clone(),
-            description: manifest.description.clone(),
-            manifest_version: manifest.manifest_version,
-            enabled: true,
-            dir_name,
-            source_kind,
-            permissions: manifest.display_permissions(),
-            popup_path: manifest.popup_path().map(str::to_string),
-            options_path: manifest.options_path().map(str::to_string),
-            icon_path: manifest.best_icon().map(str::to_string),
-            badge_text: None,
-            badge_color: None,
-        };
-
+        let entry = entry_for(&manifest, dir_name, source_kind);
         self.extensions.retain(|e| e.id != id);
         self.extensions.push(entry.clone());
         self.manifests.insert(id, manifest);
@@ -483,6 +491,10 @@ impl ExtensionStore {
             return bundle;
         }
 
+        // Installed scripts must not change what the Web Store presents for review.
+        if url::Url::parse(url).is_ok_and(|u| u.host_str() == Some("chromewebstore.google.com")) {
+            return bundle;
+        }
         for ext in self.extensions.iter().filter(|e| e.enabled) {
             let Some(manifest) = self.manifests.get(&ext.id) else { continue };
             let matching: Vec<&ContentScript> = manifest

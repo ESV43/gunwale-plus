@@ -1301,10 +1301,9 @@ pub struct Config {
     pub downloads: Downloads,
     pub updates: UpdatePrefs,
     pub time_machine: TimeMachinePrefs,
-    /// Vivaldi / Floorp-style sidebar panel rail and Web Panels preferences.
-    pub sidebar: crate::sidebar::SidebarPrefs,
-    /// Active container workspace ID (`"default"` uses the main shared profile).
-    pub active_container: String,
+    // Preserve old panel preferences when rewriting an existing profile.
+    #[serde(default, rename = "sidebar", skip_serializing_if = "Option::is_none")]
+    pub legacy_panels: Option<Value>,
     pub quick_links: Vec<QuickLink>,
     /// The keyboard shortcuts that the person changed.
     pub shortcuts: keys::Changes,
@@ -1333,8 +1332,7 @@ impl Default for Config {
             downloads: Downloads::default(),
             updates: UpdatePrefs::default(),
             time_machine: TimeMachinePrefs::default(),
-            sidebar: crate::sidebar::SidebarPrefs::default(),
-            active_container: crate::containers::DEFAULT_CONTAINER_ID.to_string(),
+            legacy_panels: None,
             quick_links: default_quick_links(),
             shortcuts: Default::default(),
         }
@@ -1399,10 +1397,6 @@ impl Config {
         self.appearance.sanitize();
         self.new_tab.sanitize();
         self.time_machine.sanitize();
-        self.sidebar.sanitize();
-        if !crate::containers::is_valid_id(&self.active_container) {
-            self.active_container = crate::containers::DEFAULT_CONTAINER_ID.to_string();
-        }
         self.search.sanitize();
         // Keep legacy privacy.ad_blocker and adblock.enabled synchronized.
         self.privacy.ad_blocker = self.adblock.enabled;
@@ -1500,9 +1494,6 @@ pub struct SessionTab {
     /// The same for the New Tab search.
     #[serde(deserialize_with = "known", skip_serializing_if = "Option::is_none")]
     pub search_draft: Option<String>,
-    /// Container isolation ID (`"default"` or empty = main shared profile).
-    #[serde(deserialize_with = "known", skip_serializing_if = "String::is_empty")]
-    pub container_id: String,
 }
 
 /// A tab group as it comes back after a restart.
@@ -1652,14 +1643,6 @@ impl Paths {
 
     pub fn workspaces_file(&self) -> PathBuf {
         self.config_dir.join("workspaces.json")
-    }
-
-    pub fn containers_file(&self) -> PathBuf {
-        self.config_dir.join(crate::containers::CONTAINERS_FILE)
-    }
-
-    pub fn container_web_data_dir(&self, container_id: &str) -> Option<PathBuf> {
-        crate::containers::container_web_data_dir(&self.data_dir, container_id)
     }
 
     pub fn extensions_file(&self) -> PathBuf {
@@ -2561,7 +2544,6 @@ mod tests {
                     group: Some(0),
                     omnibox_draft: Some("half typed".into()),
                     search_draft: None,
-                    container_id: "work".into(),
                 },
                 SessionTab { url: branding::internal_url("newtab"), ..Default::default() },
             ],

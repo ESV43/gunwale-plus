@@ -11,6 +11,34 @@
   var installPathBtn = document.getElementById("ext-install-path");
 
   var isPrivate = false;
+  var review = document.getElementById("store-review");
+  var install = document.getElementById("store-install");
+  var cancel = document.getElementById("store-cancel");
+  var requested = null;
+
+  function showReview(item) {
+    requested = item;
+    review.hidden = !item || isPrivate;
+    if (review.hidden) return;
+    var entry = item.entry;
+    install.hidden = !entry;
+    install.disabled = !entry;
+    document.getElementById("store-name").textContent = entry ? entry.name + " · " + entry.version :
+      (item.loading ? t("extensions.checking") : item.error);
+    document.getElementById("store-id").textContent = item.id;
+    document.getElementById("store-note").hidden = !entry;
+    document.getElementById("store-permissions").textContent = entry && entry.permissions.length ?
+      t("extensions.requested") + " · " + entry.permissions.join(", ") : "";
+    review.scrollIntoView({ block: "nearest" });
+  }
+
+  function decide(accept) {
+    if (!requested || isPrivate) return;
+    install.disabled = true;
+    MB.send({ cmd: "storeDecision", id: requested.id, accept: accept });
+  }
+  install.addEventListener("click", function () { decide(true); });
+  cancel.addEventListener("click", function () { decide(false); });
 
   function showStatus(text, kind) {
     if (!statusEl) return;
@@ -129,6 +157,7 @@
     }
     if (msg.appearance) MB.applyAppearance(msg.appearance);
     if (typeof msg.isPrivate === "boolean") isPrivate = msg.isPrivate;
+    if (msg.type === "state") showReview(msg.review);
     if (msg.type === "state" || msg.type === "extensionsList") {
       lastItems = msg.extensions || [];
       render(lastItems);

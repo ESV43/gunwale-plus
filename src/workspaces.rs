@@ -7,9 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Session, each_known, known};
-use crate::containers::DEFAULT_CONTAINER_ID;
 use crate::downloads::is_direction_mark;
-use crate::tabs::TabGroupColor;
 
 /// Letters in a name.
 pub const NAME_LIMIT: usize = 60;
@@ -23,21 +21,6 @@ pub struct Workspace {
     pub name: String,
     #[serde(deserialize_with = "known")]
     pub session: Session,
-    /// Optional container isolation profile linked to this workspace.
-    #[serde(deserialize_with = "known", skip_serializing_if = "String::is_empty")]
-    pub container_id: String,
-    /// Optional badge color override for live workspace switching.
-    #[serde(deserialize_with = "known", skip_serializing_if = "Option::is_none")]
-    pub color: Option<TabGroupColor>,
-    /// Optional monochrome icon name.
-    #[serde(deserialize_with = "known", skip_serializing_if = "Option::is_none")]
-    pub icon: Option<String>,
-}
-
-impl Workspace {
-    pub fn effective_container_id(&self) -> &str {
-        if self.container_id.is_empty() { DEFAULT_CONTAINER_ID } else { &self.container_id }
-    }
 }
 
 /// What `workspaces.json` has, in the order they were made.
@@ -75,20 +58,13 @@ impl Workspaces {
         // A window has one. The name is that of the workspace itself.
         (session.windows, session.workspace) = (Vec::new(), None);
         if let Some(old) = self.list.iter_mut().find(|w| same(&w.name, &name)) {
-            old.name = name;
-            old.session = session;
+            *old = Workspace { name, session };
             return true;
         }
         if self.list.len() >= LIMIT {
             return false;
         }
-        self.list.push(Workspace {
-            name,
-            session,
-            container_id: String::new(),
-            color: None,
-            icon: None,
-        });
+        self.list.push(Workspace { name, session });
         true
     }
 

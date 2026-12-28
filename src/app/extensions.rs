@@ -1,18 +1,15 @@
-//! Handlers for the pure-Rust Chrome Addons engine, Container Workspaces,
-//! and Vivaldi / Floorp-style Sidebar & Web Panels.
+//! Handlers for the pure-Rust Chrome Addons engine.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::json;
 
 use super::Browser;
-use crate::config::LayoutMode;
-use crate::containers::{self, Container, DEFAULT_CONTAINER_ID};
-use crate::ipc::{Capability, PageName};
-use crate::platform;
+use crate::extensions::webstore::{self, Package};
+use crate::ipc::Capability;
 use crate::protocol::InternalPage;
-use crate::sidebar::SidebarMode;
-use crate::tabs::{TabGroupColor, TabId};
+use crate::tabs::TabId;
 
 impl Browser {
     // ------------------------------------------------------------------
@@ -120,226 +117,69 @@ impl Browser {
             self.send_extensions_list(Some(id), cap);
         }
     }
+}
 
-    // ------------------------------------------------------------------
-    // Container Workspaces
-    // ------------------------------------------------------------------
 
-    pub(super) fn send_containers_list(&self, tab: Option<TabId>, cap: Capability) {
-        let payload = json!({
-            "type": "containersList",
-            "containers": self.containers.containers,
-            "rules": self.containers.rules,
-            "activeContainer": self.config.active_container,
+pub(super) struct Review {
+    pub tab: TabId,
+    id: String,
+    result: Option<Result<Arc<Package>, String>>,
+}
+
+impl Review {
+    pub fn payload(&self) -> serde_json::Value {
+        match &self.result {
+            None => json!({"id": self.id, "loading": true}),
+            Some(Err(error)) => json!({"id": self.id, "error": error}),
+            Some(Ok(package)) => json!({"id": self.id, "entry": package.entry}),
+        }
+    }
+}
+
+impl Browser {
+    pub(super) fn review_store(&mut self, source: Option<TabId>) {
+        let Some(tab) = source.filter(|t| Some(*t) == self.tabs.active_id()) else { return };
+        if self.is_private() || self.views.kind(tab) != Some(crate::webview::ViewKind::Web) { return; }
+        // Derive the ID from the live top-level URL. The website supplies no URL, path or package.
+        let Some(id) = self.views.view(tab).and_then(|view| view.url().ok())
+            .and_then(|url| webstore::listing_id(&url)) else { return };
+        self.open_internal(InternalPage::Extensions);
+        let Some(tab) = self.tabs.active_id() else { return };
+        if self.store_review.as_ref().is_some_and(|r| r.tab == tab && r.result.is_none()) { return; }
+        let installed = self.extensions.get(&id).is_some();
+        self.store_review = Some(Review {
+            tab, id: id.clone(), result: installed.then(|| Err("Already installed".into())),
         });
-        if let Some(id) = tab {
-            self.send_to_page(id, cap, &payload);
+        self.send_page_state(tab, Capability::Extensions);
+        if installed { return; }
+        let (window, proxy, root) = (self.window_id(), self.proxy.clone(), self.paths.extensions_dir());
+        let requested = id.clone();
+        if let Err(e) = std::thread::Builder::new().name("store-download".into()).spawn(move || {
+            let result = webstore::fetch(&requested, &root).map(Arc::new);
+            let _ = proxy.send_event(super::UserEvent::StoreReady { window, tab, id: requested, result });
+        }) {
+            self.store_ready(tab, id, Err(e.to_string()));
         }
     }
 
-    pub(super) fn save_container(&mut self, id: String, name: String, color: TabGroupColor, icon: String) {
-        if self.is_private() {
-            return;
-        }
-        let item = Container { id, name, color, icon };
-        match self.containers.upsert(item) {
-            Ok(_) => {
-                if let Err(e) = self.containers.save(&self.paths.containers_file()) {
-                    tracing::error!("could not persist containers.json: {e}");
-                }
-                self.chrome_dirty = true;
-            }
-            Err(err) => tracing::warn!("container save refused: {err}"),
+    pub(super) fn store_ready(&mut self, tab: TabId, id: String, result: Result<Arc<Package>, String>) {
+        if let Some(review) = self.store_review.as_mut().filter(|r| r.tab == tab && r.id == id) {
+            review.result = Some(result);
+            self.send_page_state(tab, Capability::Extensions);
         }
     }
 
-    pub(super) fn remove_container(&mut self, id: &str) {
-        if self.is_private() || id == DEFAULT_CONTAINER_ID {
-            return;
-        }
-        if self.containers.remove(id) {
-            // Reassign any tabs in the removed container back to default.
-            let affected: Vec<TabId> = self
-                .tabs
-                .tabs()
-                .iter()
-                .filter(|t| t.container_id == id)
-                .map(|t| t.id)
-                .collect();
-            for tab_id in affected {
-                self.tabs.set_tab_container(tab_id, DEFAULT_CONTAINER_ID);
-            }
-            if self.config.active_container == id {
-                self.config.active_container = DEFAULT_CONTAINER_ID.to_string();
-                self.save_config();
-            }
-            if let Err(e) = self.containers.save(&self.paths.containers_file()) {
-                tracing::error!("could not persist containers.json: {e}");
-            }
-            // Drop any idle container engine context before deleting its folder on disk.
-            self.views.release_container(id);
-            let _ = containers::clear_container_data(&self.paths.data_dir, id);
-            self.session_dirty = true;
-            self.chrome_dirty = true;
-        }
-    }
-
-    pub(super) fn clear_container_data(&mut self, id: &str) {
-        if self.is_private() || id == DEFAULT_CONTAINER_ID {
-            return;
-        }
-        // Release its WebContext first so Windows/SQLite file locks do not block cleanup.
-        self.views.release_container(id);
-        if let Err(e) = containers::clear_container_data(&self.paths.data_dir, id) {
-            tracing::warn!("could not clear container data for {id}: {e}");
-        }
-    }
-
-    pub(super) fn set_container_rule(&mut self, pattern: &str, container_id: &str) {
-        if self.is_private() {
-            return;
-        }
-        if self.containers.set_rule(pattern, container_id)
-            && let Err(e) = self.containers.save(&self.paths.containers_file())
-        {
-            tracing::error!("could not persist containers.json: {e}");
-        }
-    }
-
-    pub(super) fn remove_container_rule(&mut self, pattern: &str) {
-        if self.is_private() {
-            return;
-        }
-        if self.containers.remove_rule(pattern)
-            && let Err(e) = self.containers.save(&self.paths.containers_file())
-        {
-            tracing::error!("could not persist containers.json: {e}");
-        }
-    }
-
-    pub(super) fn switch_container(&mut self, container_id: &str) {
-        if self.containers.get(container_id).is_none() {
-            return;
-        }
-        self.config.active_container = container_id.to_string();
-        if !self.is_private() {
-            self.save_config();
-        }
+    pub(super) fn decide_store(&mut self, source: Option<TabId>, id: &str, accept: bool) {
+        let Some(tab) = source.filter(|t| Some(*t) == self.tabs.active_id()) else { return };
+        let Some(review) = self.store_review.take_if(|r| r.tab == tab && r.id == id) else { return };
+        self.send_page_state(tab, Capability::Extensions);
+        if !accept || self.is_private() { return; }
+        let Some(Ok(package)) = review.result else { return };
+        let result = package.install(&mut self.extensions, &self.paths.extensions_dir(), &self.paths.extensions_file());
         self.chrome_dirty = true;
-    }
-
-    pub(super) fn reopen_tab_in_container(&mut self, tab_id: TabId, container_id: &str) {
-        if self.containers.get(container_id).is_none() {
-            return;
-        }
-        let Some(url) = self.tabs.get(tab_id).map(|t| t.url.clone()) else {
-            return;
-        };
-        // Internal browser pages always run in the main shared context.
-        if crate::protocol::is_internal(&url) {
-            return;
-        }
-        if !self.tabs.set_tab_container(tab_id, container_id) {
-            return;
-        }
-        // Recreate the tab's webview inside the target container's isolated WebContext.
-        // `destroy_tab_view` automatically releases the old container's engine process if idle.
-        self.views.destroy_tab_view(tab_id);
-        self.session_dirty = true;
-        self.chrome_dirty = true;
-        if self.tabs.active_id() == Some(tab_id) {
-            self.navigate(Some(tab_id), &url);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Vivaldi / Floorp-style Sidebar & Web Panels
-    // ------------------------------------------------------------------
-
-    pub(super) fn sidebar_set_panel(&mut self, panel: String) {
-        let valid = panel.is_empty()
-            || crate::sidebar::BUILTIN_PANELS.contains(&panel.as_str())
-            || panel
-                .strip_prefix("web:")
-                .is_some_and(|id| self.config.sidebar.web_panel(id).is_some());
-        if !valid {
-            return;
-        }
-        if panel == "extensions" && !self.config.appearance.layout.is_sidebar() {
-            self.open_internal(InternalPage::from_host("extensions").unwrap_or(InternalPage::Extensions));
-            return;
-        }
-        self.config.sidebar.active_panel = panel;
-        if !self.config.appearance.layout.is_sidebar() {
-            self.config.appearance.layout = LayoutMode::SidebarLeft;
-        }
-        if !self.is_private() {
-            self.save_config();
-        }
-        self.relayout();
-        self.chrome_dirty = true;
-    }
-
-    pub(super) fn sidebar_set_mode(&mut self, mode: SidebarMode) {
-        self.config.sidebar.mode = mode;
-        if !self.is_private() {
-            self.save_config();
-        }
-        self.relayout();
-        self.chrome_dirty = true;
-    }
-
-    pub(super) fn sidebar_set_panel_width(&mut self, width: u32) {
-        self.config.sidebar.panel_width = width.clamp(
-            crate::sidebar::MIN_PANEL_WIDTH,
-            crate::sidebar::MAX_PANEL_WIDTH,
-        );
-        if !self.is_private() {
-            self.save_config();
-        }
-        self.relayout();
-        self.chrome_dirty = true;
-    }
-
-    pub(super) fn web_panel_add(&mut self, title: &str, url: &str, mobile_ua: bool) {
-        if self.is_private() {
-            return;
-        }
-        match self.config.sidebar.add_web_panel(title, url, mobile_ua) {
-            Ok(panel) => {
-                self.config.sidebar.active_panel = format!("web:{}", panel.id);
-                self.save_config();
-                self.chrome_dirty = true;
-            }
-            Err(err) => tracing::warn!("web panel add refused: {err}"),
-        }
-    }
-
-    pub(super) fn web_panel_remove(&mut self, id: &str) {
-        if self.is_private() {
-            return;
-        }
-        if self.config.sidebar.remove_web_panel(id) {
-            self.save_config();
-            self.chrome_dirty = true;
-        }
-    }
-
-    pub(super) fn web_panel_toggle_mobile(&mut self, id: &str) {
-        if self.is_private() {
-            return;
-        }
-        if let Some(panel) = self.config.sidebar.web_panel_mut(id) {
-            panel.mobile_ua = !panel.mobile_ua;
-            self.save_config();
-            self.chrome_dirty = true;
-        }
-    }
-
-    /// Unused helper guard so `PageName::Extensions` and `platform` stay referenced cleanly.
-    #[allow(dead_code)]
-    pub(super) fn open_extensions_page(&mut self) {
-        let _ = platform::CONTENT_BLOCKING;
-        self.open_internal(PageName::Extensions.page());
+        self.send_to_page(tab, Capability::Extensions, &json!({
+            "type": "extensionResult", "ok": result.is_ok(), "error": result.err(),
+            "extensions": self.extensions.summaries(),
+        }));
     }
 }

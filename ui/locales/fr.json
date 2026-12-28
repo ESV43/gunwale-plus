@@ -1893,6 +1893,10 @@
     "tabsOther": "{count} onglets"
   },
   "extensions": {
+    "checking": "Vérification de l’extension…",
+    "requested": "Accès demandé",
+    "cancel": "Annuler",
+    "compatibility": "Certaines API Chrome sont indisponibles. Les extensions avec service worker peuvent ne pas fonctionner. Rechargez les pages après installation.",
     "title": "Extensions",
     "heading": "Extensions",
     "subtitle": "Installez des dossiers décompressés ou des paquets .zip/.crx directement sur le moteur du système — sans navigateur supplémentaire.",
@@ -1906,25 +1910,5 @@
     "enabled": "Activée",
     "disabled": "Désactivée",
     "remove": "Supprimer"
-  },
-  "sidebar": {
-    "tabs": "Onglets",
-    "bookmarks": "Favoris",
-    "history": "Historique",
-    "downloads": "Téléchargements",
-    "notes": "Notes",
-    "extensions": "Extensions",
-    "toggleMode": "Basculer panneau ancré ou flottant",
-    "addWebPanel": "Ajouter un panneau web"
-  },
-  "containers": {
-    "title": "Conteneurs",
-    "default": "Par défaut",
-    "personal": "Personnel",
-    "work": "Travail",
-    "banking": "Banque",
-    "shopping": "Achats",
-    "reopenIn": "Rouvrir l’onglet dans le conteneur",
-    "clearData": "Effacer les données du conteneur"
   }
 }

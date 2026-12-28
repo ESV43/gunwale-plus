@@ -23,6 +23,18 @@
       </div>
     </header>
 
+    <section id="store-review" class="card ext-install-card" aria-live="polite" hidden>
+      <strong>Chrome Web Store</strong>
+      <h2 id="store-name"></h2>
+      <code id="store-id"></code>
+      <p id="store-permissions"></p>
+      <p id="store-note" data-i18n="extensions.compatibility"></p>
+      <div class="ext-actions">
+        <button id="store-install" class="btn primary" type="button" data-i18n="extensions.installPackage"></button>
+        <button id="store-cancel" class="btn" type="button" data-i18n="extensions.cancel"></button>
+      </div>
+    </section>
+
     <section class="card ext-install-card">
       <div class="ext-install-row">
         <input id="ext-path-input" class="input" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="extensions.pathPlaceholder">

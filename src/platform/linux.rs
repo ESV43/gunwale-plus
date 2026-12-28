@@ -1423,7 +1423,7 @@ fn cache_model() -> CacheModel {
     }
 }
 
-/// Pause resource caching under critical pressure, including for isolated profiles.
+/// Pause resource caching under critical memory pressure.
 /// Restore normal caching after recovery.
 pub fn adjust_page_cache(view: &WebView, pressure: Pressure) {
     let Some(context) = view.webview().context() else { return };

@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">Gunwale Plus</h1>
 <p align="center">
-  A calm, lightweight desktop browser built in Rust on your OS web engine — with pure-Rust extensions, container workspaces, and a panel sidebar.
+  A calm, lightweight desktop browser built in Rust on your OS web engine — with support for Chrome Web Store extensions.
 </p>
 <p align="center">
   Fork of <a href="https://github.com/Hansolox80/gunwale">Gunwale</a> (1.0-b8 &bull; Keel) &middot; MIT &middot; <a href="https://github.com/ESV43/gunwale-plus/actions">Actions / AppImage</a> &middot; <a href="VERSIONING.md">Versioning</a> &middot; <a href="design.md">Design</a>
@@ -16,9 +16,7 @@ Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, editio
 ## Highlights
 
 ### New in Gunwale Plus
-- **Pure-Rust Chrome Addons / WebExtensions engine (`gunwale://extensions`, `src/extensions/`):** installs **unpacked folders**, **`.zip`**, and **`.crx` (CRX2/CRX3)** packages directly on your OS web engine with **no bundled Chromium** and zero new Cargo dependencies (`miniz_oxide`). Parses MV2/MV3 `manifest.json`, compiles `declarativeNetRequest` `block`/`allow` rules into Gunwale's ad blocker, and injects matching content CSS/JS through an isolated `chrome.*`/`browser.*` compatibility shim (`runtime`, `storage`, `tabs`, `action`, `i18n`, `scripting`) with strict zip-bomb, path-traversal, symlink, and 512 KiB script caps. Lazy-loaded so unused extensions cost **0 bytes and 0 RAM**; disabled in Private windows.
-- **Container Workspaces (`src/containers.rs`, `src/workspaces.rs`):** Firefox Multi-Account / Floorp-style isolated containers (`Default`, `Personal`, `Work`, `Banking`, `Shopping`, plus custom) with colors, icons, and automatic domain routing rules. `Default` shares the main engine profile (zero overhead); non-default containers lazily create `<data_dir>/containers/<id>/web-data` only while a tab in that container is awake and automatically drop the engine process tree when those tabs close or sleep.
-- **Vivaldi / Floorp-style Sidebar & Web Panels (`src/sidebar.rs`):** extends the vertical sidebar with a slim icon panel rail (`Tabs`, `Bookmarks`, `History`, `Downloads`, `Notes`, `Extensions`), live container switcher pills, docked vs. floating panel toggle, and a model for up to 20 pinned Web Panels with mobile/desktop User-Agent toggle and idle auto-sleep. Diff-rendered with compositor-only CSS transitions (zero `backdrop-filter`, zero idle GPU).
+- **Extensions** — Choose **Add to Chrome** on a Chrome Web Store listing. Gunwale checks the signed package and shows its requested access before you install. Manage extensions or install local packages at `gunwale://extensions`.
 
 ### From upstream Gunwale
 
@@ -404,7 +402,7 @@ Up to `1.0-b7.1` that came in every private window and with the *Strict* privacy
 The ad blocker takes them out since `1.0-b8` (tried on Windows), whatever the size of its lists, while *Ads* is on in `Settings → Privacy & security`. YouTube changes how it sends them now and then. New lists don't help with that, a new version of Gunwale does: if you have the newest one and the ads stay, [tell us](https://github.com/Hansolox80/gunwale/issues) the address of the video.
 
 **Can I install extensions, such as an ad blocker?**
-Yes — **Gunwale Plus** includes a pure-Rust WebExtensions engine at `gunwale://extensions` (no bundled Chromium) that loads unpacked folders, `.zip`, and `.crx` (CRX2/CRX3) packages supporting MV2/MV3 manifests, content scripts/CSS, an isolated `chrome.*`/`browser.*` shim, and `declarativeNetRequest` `block`/`allow` rules compiled into the built-in ad blocker. Complex extensions that require full Chromium-only APIs or persistent service workers may not work completely; live extension IPC bridging and the `gunwale://ext/` resource route are still in progress. The built-in ad blocker and `Settings → Site scripts & styles` are also always available.
+Yes. Use **Add to Chrome** in the Chrome Web Store, then review the permissions in Gunwale. You can also install an unpacked folder, ZIP or CRX from the Extensions page. Reload existing tabs to run matching content scripts. Chrome API support is partial. Extensions that rely on background service workers or other unsupported APIs may install without working fully. Extensions are disabled in private windows.
 
 **A download asks *Keep* or *Discard*.**
 That happens only with *Warn about dangerous sites and downloads* on: Microsoft SmartScreen doesn't know the file. Keep it if you trust where it comes from.
@@ -474,10 +472,8 @@ All global shortcuts work even while a website has focus, and can be changed in 
 | Preferences | `config.json` | `~/.config/gunwale/config.json` |
 | Last session | `session.json` | `~/.config/gunwale/session.json` |
 | Workspaces (created with the first one) | `workspaces.json` | `~/.config/gunwale/workspaces.json` |
-| Containers & domain rules (created only if edited) | `containers.json` | `~/.config/gunwale/containers.json` |
 | Extensions registry (created only if used) | `extensions.json` | `~/.config/gunwale/extensions.json` |
 | Extracted extensions & storage | `extensions/` | `~/.local/share/gunwale/extensions/` |
-| Isolated container profiles (created only when used) | `containers/<id>/web-data` | `~/.local/share/gunwale/containers/<id>/web-data` |
 | Installed sites (created with the first one) | `apps.json` | `~/.config/gunwale/apps.json` |
 | Site scripts & styles (created only if used) | `userscripts.json` | `~/.config/gunwale/userscripts.json` |
 | History, bookmarks, folders, downloads, zoom, favicons, local stats | `storage.sqlite3` | `~/.local/share/gunwale/storage.sqlite3` |
@@ -538,9 +534,7 @@ src/
   loads.rs             Which page load of a tab is current (failures of replaced loads are dropped)
   userscripts.rs       Per-domain Custom CSS & isolated JS rules
   extensions/          Pure-Rust WebExtensions engine (CRX2/CRX3/ZIP, MV2/MV3 manifest, DNR compiler, chrome.* shim)
-  containers.rs        Container Workspaces definitions, domain rules, and isolated profile paths
-  sidebar.rs           Vivaldi/Floorp-style panel rail & Web Panels model (docked/floating, mobile UA)
-  app/extensions.rs    IPC handlers for extensions, container workspaces, and sidebar/web panels
+  app/extensions.rs    Extension installation, review and management
   storage.rs           SQLite WAL (schema v5, cache_size=-256, mmap_size=0)
   tabs.rs, memory.rs, navigation.rs, webview.rs, protocol.rs, ipc.rs, i18n.rs
   favicons.rs, downloads.rs, zoom.rs, page_scripts.rs, wallpaper.rs, pictures.rs
@@ -548,7 +542,7 @@ src/
 ui/
   locales/             en, pt-BR, fr & ru (1,782 keys, exact parity tested)
   shared/              tokens.css, motion.css, common.js, newtab.js
-  chrome/              Frameless top bar, panel rail, container switcher, vertical sidebar, Tab Groups, Split View, clean NTP
+  chrome/              Frameless top bar, vertical sidebar, Tab Groups, Split View, clean NTP
   overlay/             Shared overlay: popovers, 368px Downloads popover, native context menus, login popups
   pages/               settings, stats, error (error.css), passwords, extensions (extensions.css), welcome, about, bookmarks, history, downloads, timemachine, https_warning, notfound
 ```

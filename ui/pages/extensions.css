@@ -145,3 +145,7 @@
   font-size: 12px;
   cursor: pointer;
 }
+
+#store-review { overflow-wrap: anywhere; }
+#store-review h2 { margin: 8px 0; }
+#store-review code, #store-note { color: var(--text-muted); }

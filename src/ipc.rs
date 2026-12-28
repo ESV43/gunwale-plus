@@ -850,6 +850,8 @@ pub enum IpcMessage {
     },
     /// Pure-Rust Chrome addons / WebExtensions manager commands.
     ExtensionsList,
+    StoreReview { token: String },
+    StoreDecision { id: String, accept: bool },
     ExtensionInstall {
         /// Optional path; when omitted, opens a native file/folder picker.
         #[serde(default)]
@@ -864,58 +866,7 @@ pub enum IpcMessage {
     ExtensionRemove {
         id: String,
     },
-    /// Container Workspaces commands.
-    ContainersList,
-    ContainerSave {
-        #[serde(default)]
-        id: String,
-        name: String,
-        color: TabGroupColor,
-        #[serde(default)]
-        icon: String,
-    },
-    ContainerRemove {
-        id: String,
-    },
-    ContainerClearData {
-        id: String,
-    },
-    ContainerRuleSet {
-        pattern: String,
-        container_id: String,
-    },
-    ContainerRuleRemove {
-        pattern: String,
-    },
-    SwitchContainer {
-        container_id: String,
-    },
-    ReopenTabInContainer {
-        tab_id: TabId,
-        container_id: String,
-    },
-    /// Vivaldi / Floorp-style Sidebar & Web Panels commands.
-    SidebarSetPanel {
-        panel: String,
-    },
-    SidebarSetMode {
-        mode: crate::sidebar::SidebarMode,
-    },
-    SidebarSetPanelWidth {
-        width: u32,
-    },
-    WebPanelAdd {
-        title: String,
-        url: String,
-        #[serde(default)]
-        mobile_ua: bool,
-    },
-    WebPanelRemove {
-        id: String,
-    },
-    WebPanelToggleMobile {
-        id: String,
-    },
+
 }
 
 fn default_true() -> bool {
@@ -1053,7 +1004,6 @@ impl IpcMessage {
                 | Self::GetDownloads
                 | Self::GetNewTabSummary
                 | Self::ExtensionsList
-                | Self::ContainersList
                 | Self::RestartForUpdate
                 | Self::UpdateLater
         )
@@ -1118,17 +1068,11 @@ impl IpcMessage {
             | Self::PasswordPromptAction { .. }
             // Neither saves nor shows anything there.
             | Self::TimeMachine { .. }
+            | Self::StoreReview { .. }
+            | Self::StoreDecision { .. }
             | Self::ExtensionInstall { .. }
             | Self::ExtensionToggle { .. }
-            | Self::ExtensionRemove { .. }
-            | Self::ContainerSave { .. }
-            | Self::ContainerRemove { .. }
-            | Self::ContainerClearData { .. }
-            | Self::ContainerRuleSet { .. }
-            | Self::ContainerRuleRemove { .. }
-            | Self::WebPanelAdd { .. }
-            | Self::WebPanelRemove { .. }
-            | Self::WebPanelToggleMobile { .. } => false,
+            | Self::ExtensionRemove { .. } => false,
 
             // The window, its tabs and its panels.
             Self::Ready
@@ -1231,12 +1175,6 @@ impl IpcMessage {
             | Self::GetBookmarkFolders
             | Self::GetDownloads
             | Self::ExtensionsList
-            | Self::ContainersList
-            | Self::SwitchContainer { .. }
-            | Self::ReopenTabInContainer { .. }
-            | Self::SidebarSetPanel { .. }
-            | Self::SidebarSetMode { .. }
-            | Self::SidebarSetPanelWidth { .. }
             | Self::GetUserscripts
             | Self::GetLatestImportBatch
             | Self::DetectBrowsers
@@ -1315,6 +1253,7 @@ pub fn authorize(cap: Capability, body: &str, tab_token: Option<&str>) -> Result
             | IpcMessage::PageDrawn { token }
             | IpcMessage::PageUsed { token }
             | IpcMessage::PageTyped { token }
+            | IpcMessage::StoreReview { token }
             | IpcMessage::LinkClicked { token, .. } => Some(token.as_str()),
             _ => return Err(Denied::NotAllowed),
         };
@@ -1420,15 +1359,6 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::TabHover { .. }
                 | M::TabHoverEnd
                 | M::ExtensionsList
-                | M::ContainersList
-                | M::SwitchContainer { .. }
-                | M::ReopenTabInContainer { .. }
-                | M::SidebarSetPanel { .. }
-                | M::SidebarSetMode { .. }
-                | M::SidebarSetPanelWidth { .. }
-                | M::WebPanelAdd { .. }
-                | M::WebPanelRemove { .. }
-                | M::WebPanelToggleMobile { .. }
                 | M::ExtensionToggle { .. }
         ),
         Capability::Overlay => matches!(
@@ -1469,17 +1399,6 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::CloseWindowNow { .. }
                 | M::ExtensionsList
                 | M::ExtensionToggle { .. }
-                | M::ContainersList
-                | M::ContainerSave { .. }
-                | M::ContainerRemove { .. }
-                | M::ContainerClearData { .. }
-                | M::ContainerRuleSet { .. }
-                | M::ContainerRuleRemove { .. }
-                | M::SwitchContainer { .. }
-                | M::ReopenTabInContainer { .. }
-                | M::WebPanelAdd { .. }
-                | M::WebPanelRemove { .. }
-                | M::WebPanelToggleMobile { .. }
         ),
         Capability::Settings => matches!(
             msg,
@@ -1627,11 +1546,12 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::GetState
                 | M::OpenPage { .. }
                 | M::ExtensionsList
+                | M::StoreDecision { .. }
                 | M::ExtensionInstall { .. }
                 | M::ExtensionToggle { .. }
                 | M::ExtensionRemove { .. }
         ),
-        Capability::Web => matches!(msg, M::LoginEvent { .. }),
+        Capability::Web => matches!(msg, M::LoginEvent { .. } | M::StoreReview { .. }),
     }
 }
 

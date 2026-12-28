@@ -303,6 +303,12 @@ pub enum UserEvent {
         url: String,
         body: String,
     },
+    StoreReady {
+        window: WindowId,
+        tab: TabId,
+        id: String,
+        result: Result<std::sync::Arc<crate::extensions::webstore::Package>, String>,
+    },
     TitleChanged {
         window: WindowId,
         tab: TabId,
@@ -600,8 +606,7 @@ pub struct Browser {
     userscripts: UserScriptStore,
     /// Pure-Rust Chrome Addons / WebExtensions registry (empty = zero overhead).
     extensions: crate::extensions::ExtensionStore,
-    /// Container workspaces definitions & domain routing rules.
-    containers: crate::containers::ContainerStore,
+    store_review: Option<extensions::Review>,
     /// Local New Tab scratchpad notes (loaded lazily only if enabled).
     notes_text: String,
     /// Changes with the picture that the views get: part of its address.
@@ -1087,11 +1092,6 @@ impl Browser {
         } else {
             crate::extensions::ExtensionStore::load_lazy(&paths.extensions_file(), &paths.extensions_dir())
         };
-        let containers = if is_private {
-            crate::containers::ContainerStore::default()
-        } else {
-            crate::containers::ContainerStore::load(&paths.containers_file())
-        };
         let notes_text = if !is_private && config.new_tab.show_notes {
             std::fs::read_to_string(paths.notes_file()).unwrap_or_default()
         } else {
@@ -1144,7 +1144,7 @@ impl Browser {
             latest_import_batch: None,
             userscripts,
             extensions,
-            containers,
+            store_review: None,
             notes_text,
             wallpaper_version: 1,
             wallpaper_task: 0,
@@ -1790,12 +1790,6 @@ impl Browser {
         };
         let inject_login_detector =
             !self.is_private() && (self.config.autofill.passwords_enabled || self.config.autofill.offer_save_passwords);
-        let container_id = self
-            .tabs
-            .get(id)
-            .map(|t| t.container_id.clone())
-            .unwrap_or_else(|| crate::containers::DEFAULT_CONTAINER_ID.to_string());
-        let container_dir = self.paths.container_web_data_dir(&container_id);
         if let Err(e) = self.views.create_tab_view(
             owner,
             &self.address_to_load(id, url),
@@ -1806,8 +1800,6 @@ impl Browser {
             &privacy_script,
             &video_script,
             inject_login_detector,
-            &container_id,
-            container_dir.as_deref(),
         ) {
             tracing::error!("could not load tab {id}: {e}");
             return false;
@@ -2183,6 +2175,7 @@ impl Browser {
         }
         let old_split = self.tabs.split_view();
         self.pending_sleep.remove(&id);
+        self.store_review.take_if(|review| review.tab == id);
         self.clear_block_counts(id);
         self.https_upgraded.remove(&id);
         self.https_warnings.remove(&id);
@@ -2937,6 +2930,7 @@ impl Browser {
 
     pub fn handle_user_event(&mut self, event: UserEvent) {
         match event {
+            UserEvent::StoreReady { tab, id, result, .. } => self.store_ready(tab, id, result),
             UserEvent::Ipc { source, url, body, .. } => self.on_ipc(source, &url, &body),
             // A view that is gone can still have something in the queue: it is not about the page of now.
             UserEvent::TitleChanged { tab, view, .. } | UserEvent::PageLoad { tab, view, .. }
@@ -4331,26 +4325,12 @@ impl Browser {
                 }
             }
             IpcMessage::TimeMachine { n, ask } => self.on_ask(source_tab, cap, n, ask),
+            IpcMessage::StoreReview { .. } => self.review_store(source_tab),
+            IpcMessage::StoreDecision { id, accept } => self.decide_store(source_tab, &id, accept),
             IpcMessage::ExtensionsList => self.send_extensions_list(source_tab, cap),
             IpcMessage::ExtensionInstall { path, unpacked } => self.install_extension(source_tab, cap, path, unpacked),
             IpcMessage::ExtensionToggle { id, enabled } => self.toggle_extension(source_tab, cap, &id, enabled),
             IpcMessage::ExtensionRemove { id } => self.remove_extension(source_tab, cap, &id),
-            IpcMessage::ContainersList => self.send_containers_list(source_tab, cap),
-            IpcMessage::ContainerSave { id, name, color, icon } => self.save_container(id, name, color, icon),
-            IpcMessage::ContainerRemove { id } => self.remove_container(&id),
-            IpcMessage::ContainerClearData { id } => self.clear_container_data(&id),
-            IpcMessage::ContainerRuleSet { pattern, container_id } => self.set_container_rule(&pattern, &container_id),
-            IpcMessage::ContainerRuleRemove { pattern } => self.remove_container_rule(&pattern),
-            IpcMessage::SwitchContainer { container_id } => self.switch_container(&container_id),
-            IpcMessage::ReopenTabInContainer { tab_id, container_id } => {
-                self.reopen_tab_in_container(tab_id, &container_id)
-            }
-            IpcMessage::SidebarSetPanel { panel } => self.sidebar_set_panel(panel),
-            IpcMessage::SidebarSetMode { mode } => self.sidebar_set_mode(mode),
-            IpcMessage::SidebarSetPanelWidth { width } => self.sidebar_set_panel_width(width),
-            IpcMessage::WebPanelAdd { title, url, mobile_ua } => self.web_panel_add(&title, &url, mobile_ua),
-            IpcMessage::WebPanelRemove { id } => self.web_panel_remove(&id),
-            IpcMessage::WebPanelToggleMobile { id } => self.web_panel_toggle_mobile(&id),
             IpcMessage::ClearBrowsingData {
                 history,
                 cache,
@@ -5076,6 +5056,7 @@ impl Browser {
             },
         ]);
         if let Some(rows) = items.as_array_mut().filter(|_| !self.is_private()) {
+            rows.insert(3, serde_json::json!({ "label": i18n::t(lang, "extensions.title"), "action": "openExtensions" }));
             rows.insert(3, self.workspaces_row());
         }
         self.show_context_menu(x, y, items);
@@ -5402,6 +5383,7 @@ impl Browser {
                 self.views.eval_chrome("window.mb && window.mb.openNtpCustomize();");
             }
             "openStats" => self.open_internal(InternalPage::Stats),
+            "openExtensions" => self.open_internal(InternalPage::Extensions),
             "openSettings" => self.open_internal(InternalPage::Settings),
             "hideToolbarButton" => {
                 if let Some(key) = value.as_deref() {
@@ -6292,11 +6274,6 @@ fn session_of(tabs: &TabManager, restart: bool, maximized: bool) -> Session {
                 group: t.group_id.and_then(|id| groups.iter().position(|g| g.id == id)),
                 omnibox_draft: t.omnibox_draft.clone().filter(|_| restart),
                 search_draft: t.search_draft.clone().filter(|_| restart),
-                container_id: if t.container_id == crate::containers::DEFAULT_CONTAINER_ID {
-                    String::new()
-                } else {
-                    t.container_id.clone()
-                },
             })
             .collect(),
         active_index: tabs.active_id().and_then(|id| tabs.index_of(id)).unwrap_or(0),
