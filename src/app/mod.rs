@@ -19,6 +19,7 @@
 //! * `windows.rs` — what several normal windows have in common.
 
 mod lists;
+mod extensions;
 mod overlay;
 mod pages;
 mod render;
@@ -597,6 +598,10 @@ pub struct Browser {
     latest_import_batch: Option<ImportBatchSummary>,
     /// Lazy per-site userscripts & custom CSS (empty = zero overhead).
     userscripts: UserScriptStore,
+    /// Pure-Rust Chrome Addons / WebExtensions registry (empty = zero overhead).
+    extensions: crate::extensions::ExtensionStore,
+    /// Container workspaces definitions & domain routing rules.
+    containers: crate::containers::ContainerStore,
     /// Local New Tab scratchpad notes (loaded lazily only if enabled).
     notes_text: String,
     /// Changes with the picture that the views get: part of its address.
@@ -1077,6 +1082,16 @@ impl Browser {
         } else {
             UserScriptStore::load_lazy(&paths.userscripts_file())
         };
+        let extensions = if is_private {
+            crate::extensions::ExtensionStore::default()
+        } else {
+            crate::extensions::ExtensionStore::load_lazy(&paths.extensions_file(), &paths.extensions_dir())
+        };
+        let containers = if is_private {
+            crate::containers::ContainerStore::default()
+        } else {
+            crate::containers::ContainerStore::load(&paths.containers_file())
+        };
         let notes_text = if !is_private && config.new_tab.show_notes {
             std::fs::read_to_string(paths.notes_file()).unwrap_or_default()
         } else {
@@ -1128,6 +1143,8 @@ impl Browser {
             bookmark_urls: HashSet::new(),
             latest_import_batch: None,
             userscripts,
+            extensions,
+            containers,
             notes_text,
             wallpaper_version: 1,
             wallpaper_task: 0,
@@ -1773,6 +1790,12 @@ impl Browser {
         };
         let inject_login_detector =
             !self.is_private() && (self.config.autofill.passwords_enabled || self.config.autofill.offer_save_passwords);
+        let container_id = self
+            .tabs
+            .get(id)
+            .map(|t| t.container_id.clone())
+            .unwrap_or_else(|| crate::containers::DEFAULT_CONTAINER_ID.to_string());
+        let container_dir = self.paths.container_web_data_dir(&container_id);
         if let Err(e) = self.views.create_tab_view(
             owner,
             &self.address_to_load(id, url),
@@ -1783,6 +1806,8 @@ impl Browser {
             &privacy_script,
             &video_script,
             inject_login_detector,
+            &container_id,
+            container_dir.as_deref(),
         ) {
             tracing::error!("could not load tab {id}: {e}");
             return false;
@@ -3182,6 +3207,16 @@ impl Browser {
                         self.views.eval_tab(tab, &js);
                     }
                 }
+                if self.extensions.has_enabled() && self.views.kind(tab) == Some(ViewKind::Web) {
+                    let there = self.views.view(tab).and_then(|v| v.url().ok()).unwrap_or_default();
+                    let bundle = self.extensions.build_content_scripts(&self.paths.extensions_dir(), &there);
+                    if !bundle.main_frame.is_empty() {
+                        self.views.eval_tab(tab, &bundle.main_frame);
+                    }
+                    if !bundle.all_frames.is_empty() {
+                        self.views.eval_tab(tab, &bundle.all_frames);
+                    }
+                }
                 // Inject hover preloading (0 bytes when Off / Private / Energy Saver).
                 if self.views.kind(tab) == Some(ViewKind::Web) {
                     let preload_js = preload::build_hover_preload_script(
@@ -4296,6 +4331,26 @@ impl Browser {
                 }
             }
             IpcMessage::TimeMachine { n, ask } => self.on_ask(source_tab, cap, n, ask),
+            IpcMessage::ExtensionsList => self.send_extensions_list(source_tab, cap),
+            IpcMessage::ExtensionInstall { path, unpacked } => self.install_extension(source_tab, cap, path, unpacked),
+            IpcMessage::ExtensionToggle { id, enabled } => self.toggle_extension(source_tab, cap, &id, enabled),
+            IpcMessage::ExtensionRemove { id } => self.remove_extension(source_tab, cap, &id),
+            IpcMessage::ContainersList => self.send_containers_list(source_tab, cap),
+            IpcMessage::ContainerSave { id, name, color, icon } => self.save_container(id, name, color, icon),
+            IpcMessage::ContainerRemove { id } => self.remove_container(&id),
+            IpcMessage::ContainerClearData { id } => self.clear_container_data(&id),
+            IpcMessage::ContainerRuleSet { pattern, container_id } => self.set_container_rule(&pattern, &container_id),
+            IpcMessage::ContainerRuleRemove { pattern } => self.remove_container_rule(&pattern),
+            IpcMessage::SwitchContainer { container_id } => self.switch_container(&container_id),
+            IpcMessage::ReopenTabInContainer { tab_id, container_id } => {
+                self.reopen_tab_in_container(tab_id, &container_id)
+            }
+            IpcMessage::SidebarSetPanel { panel } => self.sidebar_set_panel(panel),
+            IpcMessage::SidebarSetMode { mode } => self.sidebar_set_mode(mode),
+            IpcMessage::SidebarSetPanelWidth { width } => self.sidebar_set_panel_width(width),
+            IpcMessage::WebPanelAdd { title, url, mobile_ua } => self.web_panel_add(&title, &url, mobile_ua),
+            IpcMessage::WebPanelRemove { id } => self.web_panel_remove(&id),
+            IpcMessage::WebPanelToggleMobile { id } => self.web_panel_toggle_mobile(&id),
             IpcMessage::ClearBrowsingData {
                 history,
                 cache,
@@ -6224,6 +6279,11 @@ fn session_of(tabs: &TabManager, restart: bool, maximized: bool) -> Session {
                 group: t.group_id.and_then(|id| groups.iter().position(|g| g.id == id)),
                 omnibox_draft: t.omnibox_draft.clone().filter(|_| restart),
                 search_draft: t.search_draft.clone().filter(|_| restart),
+                container_id: if t.container_id == crate::containers::DEFAULT_CONTAINER_ID {
+                    String::new()
+                } else {
+                    t.container_id.clone()
+                },
             })
             .collect(),
         active_index: tabs.active_id().and_then(|id| tabs.index_of(id)).unwrap_or(0),
@@ -6318,6 +6378,7 @@ fn page_cap(page: InternalPage) -> Option<Capability> {
         InternalPage::Error => Some(Capability::ErrorPage),
         InternalPage::Stats => Some(Capability::Stats),
         InternalPage::TimeMachine => Some(Capability::TimeMachine),
+        InternalPage::Extensions => Some(Capability::Extensions),
         InternalPage::Chrome | InternalPage::Overlay | InternalPage::NewTab => None,
     }
 }

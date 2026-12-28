@@ -1891,5 +1891,40 @@
     "failed": "The workspace could not be saved.",
     "tabsOne": "{count} tab",
     "tabsOther": "{count} tabs"
+  },
+  "extensions": {
+    "title": "Extensions",
+    "heading": "Extensions",
+    "subtitle": "Install unpacked folders, .zip, or .crx add-ons powered directly by your OS engine — no extra browser running behind.",
+    "loadUnpacked": "Load unpacked folder…",
+    "pathPlaceholder": "Path to a .crx, .zip, or extension folder",
+    "installPackage": "Install",
+    "installedOk": "Extension installed.",
+    "installFailed": "The extension could not be installed.",
+    "empty": "No extensions installed yet.",
+    "privateDisabled": "Extensions are disabled in Private windows.",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "remove": "Remove"
+  },
+  "sidebar": {
+    "tabs": "Tabs",
+    "bookmarks": "Bookmarks",
+    "history": "History",
+    "downloads": "Downloads",
+    "notes": "Notes",
+    "extensions": "Extensions",
+    "toggleMode": "Toggle docked or floating panel",
+    "addWebPanel": "Add web panel"
+  },
+  "containers": {
+    "title": "Containers",
+    "default": "Default",
+    "personal": "Personal",
+    "work": "Work",
+    "banking": "Banking",
+    "shopping": "Shopping",
+    "reopenIn": "Reopen tab in container",
+    "clearData": "Clear container data"
   }
 }

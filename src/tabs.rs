@@ -216,6 +216,8 @@ pub struct Tab {
     pub forward_stack: Vec<String>,
     /// Optional tab group membership.
     pub group_id: Option<TabGroupId>,
+    /// Container workspace ID (`"default"` uses the shared engine profile).
+    pub container_id: String,
     /// Address typed and not opened yet. An erased address is `Some("")`. Never saved to disk.
     pub omnibox_draft: Option<String>,
     /// Search typed in the New Tab page and not made yet. Never saved to disk.
@@ -301,6 +303,7 @@ pub struct ClosedTab {
     pub index: usize,
     /// The group it was in, which ends with its last tab.
     pub group: Option<TabGroup>,
+    pub container_id: String,
     pub omnibox_draft: Option<String>,
     pub search_draft: Option<String>,
 }
@@ -478,6 +481,7 @@ impl TabManager {
             back_stack: Vec::new(),
             forward_stack: Vec::new(),
             group_id: None,
+            container_id: crate::containers::DEFAULT_CONTAINER_ID.to_string(),
             omnibox_draft: None,
             search_draft: None,
             load_pending: false,
@@ -577,6 +581,7 @@ impl TabManager {
             pinned: tab.pinned,
             index,
             group: tab.group_id.and_then(|g| self.group(g)).cloned(),
+            container_id: tab.container_id,
             omnibox_draft: tab.omnibox_draft,
             search_draft: tab.search_draft,
         });
@@ -627,6 +632,11 @@ impl TabManager {
     fn restore(&mut self, closed: ClosedTab, now: Instant) -> TabId {
         let id = self.open(&closed.url, &closed.title, Placement::At(closed.index), closed.pinned, false, now);
         if let Some(tab) = self.get_mut(id) {
+            tab.container_id = if closed.container_id.is_empty() {
+                crate::containers::DEFAULT_CONTAINER_ID.to_string()
+            } else {
+                closed.container_id
+            };
             tab.omnibox_draft = closed.omnibox_draft;
             tab.search_draft = closed.search_draft;
         }
@@ -663,6 +673,21 @@ impl TabManager {
         let omnibox = tab.omnibox_draft.take();
         let search = tab.search_draft.take();
         omnibox.is_some() || search.is_some()
+    }
+
+    /// Assign a tab to a container workspace ID.
+    pub fn set_tab_container(&mut self, id: TabId, container_id: &str) -> bool {
+        let Some(tab) = self.get_mut(id) else { return false };
+        let next = if container_id.is_empty() {
+            crate::containers::DEFAULT_CONTAINER_ID
+        } else {
+            container_id
+        };
+        if tab.container_id == next {
+            return false;
+        }
+        tab.container_id = next.to_string();
+        true
     }
 
     /// Pin or unpin a tab, moving it to the boundary of the pinned group.

@@ -1,0 +1,147 @@
+.ext-shell {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 36px 24px 64px;
+}
+
+.ext-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.ext-header h1 {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.ext-header .muted {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.ext-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.ext-install-card {
+  padding: 14px 16px;
+  margin-bottom: 20px;
+}
+
+.ext-install-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ext-install-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ext-status {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ext-status.error {
+  color: var(--danger, #e06c75);
+}
+
+.ext-status.ok {
+  color: var(--success, #58c98b);
+}
+
+.ext-empty,
+.ext-private-note {
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.ext-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.ext-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ext-card.disabled {
+  opacity: 0.7;
+}
+
+.ext-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ext-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ext-card-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.ext-card-desc {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
+  flex: 1;
+}
+
+.ext-perms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ext-perm {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+}
+
+.ext-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.ext-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}

@@ -1891,5 +1891,40 @@
     "failed": "Não foi possível salvar o espaço de trabalho.",
     "tabsOne": "{count} aba",
     "tabsOther": "{count} abas"
+  },
+  "extensions": {
+    "title": "Extensões",
+    "heading": "Extensões",
+    "subtitle": "Instale pastas descompactadas ou pacotes .zip/.crx direto no motor do sistema — sem navegador extra em segundo plano.",
+    "loadUnpacked": "Carregar pasta descompactada…",
+    "pathPlaceholder": "Caminho para um .crx, .zip ou pasta da extensão",
+    "installPackage": "Instalar",
+    "installedOk": "Extensão instalada.",
+    "installFailed": "Não foi possível instalar a extensão.",
+    "empty": "Nenhuma extensão instalada ainda.",
+    "privateDisabled": "Extensões ficam desativadas em janelas privadas.",
+    "enabled": "Ativa",
+    "disabled": "Desativada",
+    "remove": "Remover"
+  },
+  "sidebar": {
+    "tabs": "Abas",
+    "bookmarks": "Favoritos",
+    "history": "Histórico",
+    "downloads": "Downloads",
+    "notes": "Notas",
+    "extensions": "Extensões",
+    "toggleMode": "Alternar painel fixo ou flutuante",
+    "addWebPanel": "Adicionar painel web"
+  },
+  "containers": {
+    "title": "Contêineres",
+    "default": "Padrão",
+    "personal": "Pessoal",
+    "work": "Trabalho",
+    "banking": "Banco",
+    "shopping": "Compras",
+    "reopenIn": "Reabrir aba no contêiner",
+    "clearData": "Limpar dados do contêiner"
   }
 }

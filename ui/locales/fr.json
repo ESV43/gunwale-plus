@@ -1891,5 +1891,40 @@
     "failed": "Impossible d’enregistrer l’espace de travail.",
     "tabsOne": "{count} onglet",
     "tabsOther": "{count} onglets"
+  },
+  "extensions": {
+    "title": "Extensions",
+    "heading": "Extensions",
+    "subtitle": "Installez des dossiers décompressés ou des paquets .zip/.crx directement sur le moteur du système — sans navigateur supplémentaire.",
+    "loadUnpacked": "Charger un dossier décompressé…",
+    "pathPlaceholder": "Chemin vers un .crx, .zip ou dossier d’extension",
+    "installPackage": "Installer",
+    "installedOk": "Extension installée.",
+    "installFailed": "Impossible d’installer l’extension.",
+    "empty": "Aucune extension installée pour le moment.",
+    "privateDisabled": "Les extensions sont désactivées en navigation privée.",
+    "enabled": "Activée",
+    "disabled": "Désactivée",
+    "remove": "Supprimer"
+  },
+  "sidebar": {
+    "tabs": "Onglets",
+    "bookmarks": "Favoris",
+    "history": "Historique",
+    "downloads": "Téléchargements",
+    "notes": "Notes",
+    "extensions": "Extensions",
+    "toggleMode": "Basculer panneau ancré ou flottant",
+    "addWebPanel": "Ajouter un panneau web"
+  },
+  "containers": {
+    "title": "Conteneurs",
+    "default": "Par défaut",
+    "personal": "Personnel",
+    "work": "Travail",
+    "banking": "Banque",
+    "shopping": "Achats",
+    "reopenIn": "Rouvrir l’onglet dans le conteneur",
+    "clearData": "Effacer les données du conteneur"
   }
 }

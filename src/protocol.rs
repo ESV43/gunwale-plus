@@ -37,10 +37,12 @@ pub enum InternalPage {
     Stats,
     /// Saved pages and sessions. The saved pages themselves are files of the same host.
     TimeMachine,
+    /// Pure-Rust Chrome addons / WebExtensions manager.
+    Extensions,
 }
 
 impl InternalPage {
-    pub const ALL: [InternalPage; 14] = [
+    pub const ALL: [InternalPage; 15] = [
         Self::Chrome,
         Self::Overlay,
         Self::NewTab,
@@ -55,6 +57,7 @@ impl InternalPage {
         Self::Error,
         Self::Stats,
         Self::TimeMachine,
+        Self::Extensions,
     ];
 
     pub fn host(self) -> &'static str {
@@ -73,6 +76,7 @@ impl InternalPage {
             Self::Error => "error",
             Self::Stats => "stats",
             Self::TimeMachine => "timemachine",
+            Self::Extensions => "extensions",
         }
     }
 
@@ -91,6 +95,7 @@ impl InternalPage {
                 | Self::Error
                 | Self::Stats
                 | Self::TimeMachine
+                | Self::Extensions
         )
     }
 
@@ -109,6 +114,7 @@ impl InternalPage {
             Self::Error => "errorPage.pageTitle",
             Self::Stats => "stats.title",
             Self::TimeMachine => "timeMachine.title",
+            Self::Extensions => "extensions.title",
             Self::Chrome | Self::Overlay | Self::NewTab => return None,
         })
     }
@@ -144,7 +150,10 @@ fn load_url_for(host: &str, path: &str) -> String {
 
 /// Every host that we serve: the pages and the ones that only have files.
 pub fn known_hosts() -> impl Iterator<Item = &'static str> {
-    InternalPage::ALL.into_iter().map(InternalPage::host).chain([FAVICON_HOST, ASSETS_HOST, WALLPAPER_HOST])
+    InternalPage::ALL
+        .into_iter()
+        .map(InternalPage::host)
+        .chain([FAVICON_HOST, ASSETS_HOST, WALLPAPER_HOST, EXT_HOST])
 }
 
 /// Ending of the WebView2 form of a host that we don't serve. It is reserved (RFC 2606), so
@@ -198,6 +207,23 @@ pub const ASSETS_HOST: &str = "assets";
 
 /// Host serving the optional local New Tab wallpaper image.
 pub const WALLPAPER_HOST: &str = "wallpaper";
+
+/// Host serving installed WebExtension resources: `<scheme>://ext/<id>/<path>`.
+pub const EXT_HOST: &str = "ext";
+
+/// If `uri` requests an installed extension resource, return `(ext_id, relative_path)`.
+pub fn ext_resource_of(uri: &str) -> Option<(String, String)> {
+    let (host, path) = split_internal(uri)?;
+    if host != EXT_HOST {
+        return None;
+    }
+    let clean = path.split(['?', '#']).next()?.trim_start_matches('/');
+    let (id, rel) = clean.split_once('/')?;
+    if !crate::extensions::is_valid_id(id) || rel.is_empty() {
+        return None;
+    }
+    Some((id.to_string(), rel.to_string()))
+}
 
 /// URL of a cached favicon for the UI.
 pub fn favicon_url(key: &str) -> String {
@@ -304,6 +330,9 @@ const TIME_MACHINE_HTML: Packed = packed!("ui/pages/timemachine.html");
 const TIME_MACHINE_CSS: Packed = packed!("ui/pages/timemachine.css");
 const TIME_MACHINE_JS: Packed = packed!("ui/pages/timemachine.js");
 const TIME_MACHINE_DIFF_JS: Packed = packed!("ui/pages/timemachine_compare.js");
+const EXTENSIONS_HTML: Packed = packed!("ui/pages/extensions.html");
+const EXTENSIONS_CSS: Packed = packed!("ui/pages/extensions.css");
+const EXTENSIONS_JS: Packed = packed!("ui/pages/extensions.js");
 
 const HTML: &str = "text/html; charset=utf-8";
 const CSS: &str = "text/css; charset=utf-8";
@@ -476,6 +505,9 @@ fn asset(page: Option<InternalPage>, path: &str, lang: &str) -> Option<(Cow<'sta
         (InternalPage::TimeMachine, "/timemachine.css") => Some((TIME_MACHINE_CSS, CSS)),
         (InternalPage::TimeMachine, "/timemachine.js") => Some((TIME_MACHINE_JS, JS)),
         (InternalPage::TimeMachine, "/compare.js") => Some((TIME_MACHINE_DIFF_JS, JS)),
+        (InternalPage::Extensions, "/" | "/index.html") => Some((EXTENSIONS_HTML, HTML)),
+        (InternalPage::Extensions, "/extensions.css") => Some((EXTENSIONS_CSS, CSS)),
+        (InternalPage::Extensions, "/extensions.js") => Some((EXTENSIONS_JS, JS)),
         _ => None,
     };
     found.map(|(file, mime)| (file.text(), mime))

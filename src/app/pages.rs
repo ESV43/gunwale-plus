@@ -231,6 +231,12 @@ impl Browser {
                 "isPrivate": self.is_private(),
             }),
             Capability::TimeMachine => self.machine_state(),
+            Capability::Extensions => json!({
+                "type": "state",
+                "appearance": appearance,
+                "isPrivate": self.is_private(),
+                "extensions": self.extensions.summaries(),
+            }),
             Capability::ErrorPage => self.error_state_payload(tab),
             Capability::Chrome | Capability::Overlay | Capability::Web => json!({ "type": "state" }),
         }

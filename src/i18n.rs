@@ -132,6 +132,7 @@ pub fn meta_json(lang: &str) -> Value {
             "stats": InternalPage::Stats.load_url(),
             "passwords": InternalPage::Passwords.load_url(),
             "timeMachine": InternalPage::TimeMachine.load_url(),
+            "extensions": InternalPage::Extensions.load_url(),
         },
     })
 }
@@ -152,6 +153,7 @@ enum PageBucket {
     ErrorPage,
     Stats,
     TimeMachine,
+    Extensions,
     Full,
 }
 
@@ -170,6 +172,7 @@ impl PageBucket {
             Some(InternalPage::Error) => Self::ErrorPage,
             Some(InternalPage::Stats) => Self::Stats,
             Some(InternalPage::TimeMachine) => Self::TimeMachine,
+            Some(InternalPage::Extensions) => Self::Extensions,
             None => Self::NotFound,
             Some(InternalPage::Settings | InternalPage::NewTab) => Self::Full,
         }
@@ -177,8 +180,8 @@ impl PageBucket {
 
     fn namespaces(self) -> Option<&'static [&'static str]> {
         match self {
-            Self::Chrome => Some(&["chrome", "newtab", "tabs", "contextMenu"]),
-            Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "downloads", "machine", "workspaces", "webApps"]),
+            Self::Chrome => Some(&["chrome", "newtab", "tabs", "contextMenu", "sidebar", "containers"]),
+            Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "downloads", "machine", "workspaces", "webApps", "containers", "extensions"]),
             Self::About => Some(&["about"]),
             Self::Welcome => Some(&["welcome", "settings"]),
             Self::History => Some(&["history", "pages"]),
@@ -191,6 +194,7 @@ impl PageBucket {
             // Sizes and speeds are written like the ones of the downloads.
             Self::Stats => Some(&["stats", "pages", "downloads"]),
             Self::TimeMachine => Some(&["timeMachine", "machine", "pages", "downloads", "history"]),
+            Self::Extensions => Some(&["extensions", "pages"]),
             Self::Full => None,
         }
     }

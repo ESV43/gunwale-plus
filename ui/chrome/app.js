@@ -953,6 +953,102 @@
     lastLoading = { id: state.activeId, loading: loading };
   }
 
+  var lastWebPanelsKey = "";
+  var lastContainersKey = "";
+
+  function renderSidebarRailAndContainers() {
+    var rail = document.getElementById("sidebar-rail");
+    var sb = state && state.sidebar;
+    if (rail && sb) {
+      var activePanel = sb.activePanel || "tabs";
+      var btns = rail.querySelectorAll("[data-panel]");
+      for (var i = 0; i < btns.length; i++) {
+        var btn = btns[i];
+        var panelId = btn.getAttribute("data-panel");
+        btn.classList.toggle("active", panelId === activePanel);
+        if (!btn.dataset.gwBound) {
+          btn.dataset.gwBound = "1";
+          btn.addEventListener("click", function (ev) {
+            var target = ev.currentTarget.getAttribute("data-panel");
+            if (target === "extensions") {
+              MB.send({ cmd: "openPage", page: "extensions" });
+            } else if (target === "bookmarks") {
+              MB.send({ cmd: "openPage", page: "bookmarks" });
+            } else if (target === "history") {
+              MB.send({ cmd: "openPage", page: "history" });
+            } else if (target === "downloads") {
+              MB.send({ cmd: "openPage", page: "downloads" });
+            } else {
+              MB.send({ cmd: "sidebarSetPanel", panel: target });
+            }
+          });
+        }
+      }
+      var modeBtn = document.getElementById("rail-mode-toggle");
+      if (modeBtn && !modeBtn.dataset.gwBound) {
+        modeBtn.dataset.gwBound = "1";
+        modeBtn.addEventListener("click", function () {
+          var nextMode = (state && state.sidebar && state.sidebar.mode === "floating") ? "docked" : "floating";
+          MB.send({ cmd: "sidebarSetMode", mode: nextMode });
+        });
+      }
+      var wpWrap = document.getElementById("rail-web-panels");
+      if (wpWrap) {
+        var wps = sb.webPanels || [];
+        var wpKey = activePanel + "|" + wps.map(function (wp) { return wp.id + ":" + (wp.title || ""); }).join(",");
+        if (wpKey !== lastWebPanelsKey) {
+          lastWebPanelsKey = wpKey;
+          wpWrap.innerHTML = "";
+          wps.forEach(function (wp) {
+            var b = document.createElement("button");
+            b.type = "button";
+            b.className = "rail-btn" + (activePanel === "web:" + wp.id ? " active" : "");
+            b.title = wp.title || wp.url;
+            b.textContent = (wp.title || "?").charAt(0).toUpperCase();
+            b.addEventListener("click", function () {
+              MB.send({ cmd: "sidebarSetPanel", panel: "web:" + wp.id });
+            });
+            wpWrap.appendChild(b);
+          });
+        }
+      }
+    }
+
+    var cbar = document.getElementById("container-bar");
+    var containers = (state && state.containers) || [];
+    if (cbar) {
+      if (!containers.length || (state && state.isPrivate)) {
+        cbar.hidden = true;
+        lastContainersKey = "";
+      } else {
+        cbar.hidden = false;
+        var activeContainer = (state && state.activeContainer) || "default";
+        var cKey = activeContainer + "|" + containers.map(function (c) { return c.id + ":" + c.name + ":" + (c.color || ""); }).join(",");
+        if (cKey !== lastContainersKey) {
+          lastContainersKey = cKey;
+          cbar.innerHTML = "";
+          containers.forEach(function (c) {
+            var pill = document.createElement("button");
+            pill.type = "button";
+            pill.className = "container-pill" + (c.id === activeContainer ? " active" : "");
+            pill.title = c.name;
+            var dot = document.createElement("span");
+            dot.className = "container-dot";
+            dot.setAttribute("data-color", c.color || "blue");
+            var label = document.createElement("span");
+            label.textContent = c.name;
+            pill.appendChild(dot);
+            pill.appendChild(label);
+            pill.addEventListener("click", function () {
+              MB.send({ cmd: "switchContainer", containerId: c.id });
+            });
+            cbar.appendChild(pill);
+          });
+        }
+      }
+    }
+  }
+
   function update(next) {
     state = next;
     MB.applyAppearance(state.appearance);
@@ -1007,6 +1103,7 @@
     renderToolbar();
     renderBookmarksBar();
     renderProgress();
+    renderSidebarRailAndContainers();
     // Last, so the strip already has its final width.
     if (state.activeId !== lastActiveId) {
       lastActiveId = state.activeId;

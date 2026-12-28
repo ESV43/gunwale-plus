@@ -140,6 +140,7 @@ mod asset_minify {
         "ui/pages/settings.css",
         "ui/pages/stats.css",
         "ui/pages/timemachine.css",
+        "ui/pages/extensions.css",
         "ui/pages/welcome.css",
         "ui/pages/error.css",
         "ui/overlay/overlay.css",
@@ -167,6 +168,7 @@ mod asset_minify {
         "ui/pages/stats.js",
         "ui/pages/timemachine.js",
         "ui/pages/timemachine_compare.js",
+        "ui/pages/extensions.js",
     ];
 
     const HTML_FILES: &[&str] = &[
@@ -181,6 +183,7 @@ mod asset_minify {
         "ui/pages/https_warning.html",
         "ui/pages/welcome.html",
         "ui/pages/timemachine.html",
+        "ui/pages/extensions.html",
         "ui/pages/passwords.html",
         "ui/pages/error.html",
         "ui/pages/stats.html",

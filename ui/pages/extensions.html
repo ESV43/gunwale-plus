@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="extensions.title"></title>
+  <link rel="stylesheet" href="/shared/tokens.css">
+  <link rel="stylesheet" href="/shared/pages.css">
+  <link rel="stylesheet" href="/extensions.css">
+  <script src="/i18n.js"></script>
+  <script src="/shared/common.js"></script>
+  <script src="/extensions.js" defer></script>
+</head>
+<body class="page">
+  <main class="ext-shell">
+    <header class="ext-header">
+      <div>
+        <h1 data-i18n="extensions.heading"></h1>
+        <p class="muted" data-i18n="extensions.subtitle"></p>
+      </div>
+      <div class="ext-actions">
+        <button id="ext-load-unpacked" class="btn primary" type="button" data-i18n="extensions.loadUnpacked"></button>
+      </div>
+    </header>
+
+    <section class="card ext-install-card">
+      <div class="ext-install-row">
+        <input id="ext-path-input" class="input" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="extensions.pathPlaceholder">
+        <button id="ext-install-path" class="btn" type="button" data-i18n="extensions.installPackage"></button>
+      </div>
+      <p id="ext-status" class="ext-status" hidden></p>
+    </section>
+
+    <section id="ext-private-note" class="card ext-private-note" hidden>
+      <p data-i18n="extensions.privateDisabled"></p>
+    </section>
+
+    <section id="ext-empty" class="card ext-empty" hidden>
+      <p data-i18n="extensions.empty"></p>
+    </section>
+
+    <section id="ext-list" class="ext-grid"></section>
+  </main>
+</body>
+</html>

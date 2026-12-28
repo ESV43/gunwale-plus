@@ -61,6 +61,8 @@ pub enum Capability {
     Stats,
     /// `scheme://timemachine`: saved pages and sessions.
     TimeMachine,
+    /// `scheme://extensions`: pure-Rust Chrome addons / WebExtensions manager.
+    Extensions,
     /// Any website: keyboard shortcuts and token-verified login events only.
     Web,
 }
@@ -99,6 +101,7 @@ impl Capability {
                 // A saved page has the same host, and no rights at all.
                 Some(InternalPage::TimeMachine) if protocol::saved_page_of(url).is_none() => Capability::TimeMachine,
                 Some(InternalPage::TimeMachine) => Capability::Web,
+                Some(InternalPage::Extensions) => Capability::Extensions,
                 // A tab can never hold chrome or overlay privileges, even if
                 // it somehow managed to load those pages. The New Tab page is
                 // drawn by the top bar, never inside a tab.
@@ -845,6 +848,74 @@ pub enum IpcMessage {
         n: u32,
         ask: Ask,
     },
+    /// Pure-Rust Chrome addons / WebExtensions manager commands.
+    ExtensionsList,
+    ExtensionInstall {
+        /// Optional path; when omitted, opens a native file/folder picker.
+        #[serde(default)]
+        path: Option<String>,
+        #[serde(default)]
+        unpacked: bool,
+    },
+    ExtensionToggle {
+        id: String,
+        enabled: bool,
+    },
+    ExtensionRemove {
+        id: String,
+    },
+    /// Container Workspaces commands.
+    ContainersList,
+    ContainerSave {
+        #[serde(default)]
+        id: String,
+        name: String,
+        color: TabGroupColor,
+        #[serde(default)]
+        icon: String,
+    },
+    ContainerRemove {
+        id: String,
+    },
+    ContainerClearData {
+        id: String,
+    },
+    ContainerRuleSet {
+        pattern: String,
+        container_id: String,
+    },
+    ContainerRuleRemove {
+        pattern: String,
+    },
+    SwitchContainer {
+        container_id: String,
+    },
+    ReopenTabInContainer {
+        tab_id: TabId,
+        container_id: String,
+    },
+    /// Vivaldi / Floorp-style Sidebar & Web Panels commands.
+    SidebarSetPanel {
+        panel: String,
+    },
+    SidebarSetMode {
+        mode: crate::sidebar::SidebarMode,
+    },
+    SidebarSetPanelWidth {
+        width: u32,
+    },
+    WebPanelAdd {
+        title: String,
+        url: String,
+        #[serde(default)]
+        mobile_ua: bool,
+    },
+    WebPanelRemove {
+        id: String,
+    },
+    WebPanelToggleMobile {
+        id: String,
+    },
 }
 
 fn default_true() -> bool {
@@ -927,6 +998,7 @@ pub enum PageName {
     Passwords,
     Stats,
     TimeMachine,
+    Extensions,
 }
 
 impl PageName {
@@ -940,6 +1012,7 @@ impl PageName {
             Self::Passwords => InternalPage::Passwords,
             Self::Stats => InternalPage::Stats,
             Self::TimeMachine => InternalPage::TimeMachine,
+            Self::Extensions => InternalPage::Extensions,
         }
     }
 }
@@ -979,6 +1052,8 @@ impl IpcMessage {
                 | Self::GetLatestImportBatch
                 | Self::GetDownloads
                 | Self::GetNewTabSummary
+                | Self::ExtensionsList
+                | Self::ContainersList
                 | Self::RestartForUpdate
                 | Self::UpdateLater
         )
@@ -1042,7 +1117,18 @@ impl IpcMessage {
             | Self::VaultWipeAll { .. }
             | Self::PasswordPromptAction { .. }
             // Neither saves nor shows anything there.
-            | Self::TimeMachine { .. } => false,
+            | Self::TimeMachine { .. }
+            | Self::ExtensionInstall { .. }
+            | Self::ExtensionToggle { .. }
+            | Self::ExtensionRemove { .. }
+            | Self::ContainerSave { .. }
+            | Self::ContainerRemove { .. }
+            | Self::ContainerClearData { .. }
+            | Self::ContainerRuleSet { .. }
+            | Self::ContainerRuleRemove { .. }
+            | Self::WebPanelAdd { .. }
+            | Self::WebPanelRemove { .. }
+            | Self::WebPanelToggleMobile { .. } => false,
 
             // The window, its tabs and its panels.
             Self::Ready
@@ -1144,6 +1230,13 @@ impl IpcMessage {
             | Self::GetBookmarks { .. }
             | Self::GetBookmarkFolders
             | Self::GetDownloads
+            | Self::ExtensionsList
+            | Self::ContainersList
+            | Self::SwitchContainer { .. }
+            | Self::ReopenTabInContainer { .. }
+            | Self::SidebarSetPanel { .. }
+            | Self::SidebarSetMode { .. }
+            | Self::SidebarSetPanelWidth { .. }
             | Self::GetUserscripts
             | Self::GetLatestImportBatch
             | Self::DetectBrowsers
@@ -1326,6 +1419,17 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::SetSplitRatio { .. }
                 | M::TabHover { .. }
                 | M::TabHoverEnd
+                | M::ExtensionsList
+                | M::ContainersList
+                | M::SwitchContainer { .. }
+                | M::ReopenTabInContainer { .. }
+                | M::SidebarSetPanel { .. }
+                | M::SidebarSetMode { .. }
+                | M::SidebarSetPanelWidth { .. }
+                | M::WebPanelAdd { .. }
+                | M::WebPanelRemove { .. }
+                | M::WebPanelToggleMobile { .. }
+                | M::ExtensionToggle { .. }
         ),
         Capability::Overlay => matches!(
             msg,
@@ -1363,6 +1467,19 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::ContextMenuAction { .. }
                 | M::PasswordPromptAction { .. }
                 | M::CloseWindowNow { .. }
+                | M::ExtensionsList
+                | M::ExtensionToggle { .. }
+                | M::ContainersList
+                | M::ContainerSave { .. }
+                | M::ContainerRemove { .. }
+                | M::ContainerClearData { .. }
+                | M::ContainerRuleSet { .. }
+                | M::ContainerRuleRemove { .. }
+                | M::SwitchContainer { .. }
+                | M::ReopenTabInContainer { .. }
+                | M::WebPanelAdd { .. }
+                | M::WebPanelRemove { .. }
+                | M::WebPanelToggleMobile { .. }
         ),
         Capability::Settings => matches!(
             msg,
@@ -1504,6 +1621,16 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
             )
         }
         Capability::TimeMachine => matches!(msg, M::GetState | M::OpenPage { .. }),
+        Capability::Extensions => matches!(
+            msg,
+            M::Ready
+                | M::GetState
+                | M::OpenPage { .. }
+                | M::ExtensionsList
+                | M::ExtensionInstall { .. }
+                | M::ExtensionToggle { .. }
+                | M::ExtensionRemove { .. }
+        ),
         Capability::Web => matches!(msg, M::LoginEvent { .. }),
     }
 }
