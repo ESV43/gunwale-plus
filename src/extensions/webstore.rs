@@ -139,6 +139,7 @@ impl Package {
             return Err(e.to_string());
         }
         store.manifests.insert(id.clone(), self.manifest.clone());
+        store.cache_toolbar_icon(root, id);
         Ok(())
     }
 }

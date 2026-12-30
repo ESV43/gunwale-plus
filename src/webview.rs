@@ -245,6 +245,7 @@ impl Drop for ViewLoads {
 }
 
 struct Overlay {
+    popup: Option<(String, u64)>,
     view: WebView,
     bounds: Cell<Rect>,
     visible: bool,
@@ -1528,6 +1529,102 @@ impl Views {
     // Overlay
     // ------------------------------------------------------------------
 
+    pub fn popup_id(&self) -> Option<&str> {
+        self.overlay.as_ref()?.popup.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    pub fn popup_generation(&self) -> Option<u64> {
+        self.overlay.as_ref()?.popup.as_ref().map(|(_, generation)| *generation)
+    }
+
+    /// A disposable, unprivileged view. Only this extension's directory is served,
+    /// and the IPC handler binds storage to the installed ID, never a supplied ID.
+    pub fn open_popup(
+        &mut self,
+        ext: &crate::extensions::InstalledExtension,
+        dir: PathBuf,
+        path: &str,
+        tab: serde_json::Value,
+        rect: LogicalRect,
+    ) -> Result<(), ViewError> {
+        use crate::extensions::{ExtensionStore, POLYFILL_JS};
+        use std::sync::atomic::AtomicU64;
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let generation = NEXT.fetch_add(1, Ordering::Relaxed);
+        let id = ext.id.clone();
+        let mut store = ExtensionStore::default();
+        store.extensions.push(ext.clone());
+        let manifest = store.read_resource(&dir, &id, "manifest.json")
+            .and_then(|(bytes, _)| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .unwrap_or_default();
+        let storage = store.read_storage(&dir, &id);
+        #[cfg(windows)]
+        let root = format!("http://gwaddon.{id}/");
+        #[cfg(not(windows))]
+        let root = format!("gwaddon://{id}/");
+        let url = format!("{root}{}", path.trim_start_matches('/'));
+        let init = format!("(() => {{ const make = {POLYFILL_JS} {}(make, {}, {manifest}, {storage}, {tab}, {}); }})();",
+            include_str!("extensions/popup.js"), serde_json::json!(id), serde_json::json!(root));
+        let resources = store.clone();
+        let folder = dir.clone();
+        let host = id.clone();
+        let proxy = self.proxy.clone();
+        let window = self.window_id;
+        let builder = WebViewBuilder::new()
+            .with_incognito(true)
+            .with_visible(false)
+            .with_url(url)
+            .with_custom_protocol("gwaddon".into(), move |_, req| {
+                let uri = req.uri();
+                let path = percent_encoding::percent_decode_str(uri.path()).decode_utf8();
+                let resource = path.ok().filter(|_| uri.host() == Some(host.as_str()))
+                    .and_then(|p| resources.read_resource(&folder, &host, &p));
+                let (status, data, mime) = match resource {
+                    Some((data, mime)) => (200, data, mime),
+                    None => (404, b"Extension resource unavailable".to_vec(), "text/plain"),
+                };
+                wry::http::Response::builder()
+                    .status(status)
+                    .header("Content-Type", mime)
+                    .header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'self'")
+                    .body(data.into()).unwrap()
+            })
+            .with_navigation_handler(move |url| url.starts_with(&root))
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_permission_handler(|_| PermissionResponse::Deny)
+            .with_download_started_handler(|_, _| false)
+            .with_initialization_script_for_main_only(init, true)
+            .with_ipc_handler(move |req| {
+                let body = req.body();
+                if body == "close" {
+                    let _ = proxy.send_event(UserEvent::PopupClosed { window, generation });
+                } else if body.len() <= crate::extensions::MAX_STORAGE_BYTES + 64
+                    && let Ok(mut msg) = serde_json::from_str::<serde_json::Value>(body)
+                    && msg["data"].is_object()
+                {
+                    let data = msg["data"].take();
+                    if let Some(area) = msg["area"].as_str()
+                        && let Err(e) = store.write_storage_area(&dir, &id, area, data)
+                    {
+                        tracing::warn!("extension storage: {e}");
+                    }
+                }
+            });
+        let view = self.host.build(&self.window, builder)?;
+        self.overlay = Some(Overlay {
+            view,
+            popup: Some((ext.id.clone(), generation)),
+            bounds: Cell::default(),
+            visible: false,
+            hidden_since: Instant::now(),
+            used: true,
+            covered: false,
+            resting: Cell::new(false),
+        });
+        self.show_overlay(rect, true);
+        Ok(())
+    }
+
     pub fn overlay_exists(&self) -> bool {
         self.overlay.is_some()
     }
@@ -1602,6 +1699,7 @@ impl Views {
         let view = self.host.build(&self.window, builder)?;
         self.engine.watch_keys(&view);
         self.overlay = Some(Overlay {
+            popup: None,
             view,
             bounds: Cell::default(),
             visible: false,
@@ -1639,6 +1737,10 @@ impl Views {
     }
 
     pub fn hide_overlay(&mut self) {
+        if self.popup_id().is_some() {
+            self.overlay = None;
+            return;
+        }
         if let Some(o) = &mut self.overlay
             && o.visible
         {
@@ -1655,6 +1757,7 @@ impl Views {
     }
 
     pub fn eval_overlay(&self, js: &str) {
+        if self.popup_id().is_some() { return }
         let Some(o) = &self.overlay else { return };
         o.wake();
         if let Err(e) = o.view.evaluate_script(js) {

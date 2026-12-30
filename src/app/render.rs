@@ -230,6 +230,7 @@ impl Browser {
         };
         let active_panel = match self.overlay.panel {
             Some(super::overlay::PanelKind::Downloads) => Some("downloads"),
+            Some(super::overlay::PanelKind::Extension) => Some("extension"),
             Some(super::overlay::PanelKind::Shield) => Some("shield"),
             Some(super::overlay::PanelKind::TimeMachine) => Some("timeMachine"),
             Some(super::overlay::PanelKind::Workspaces) => Some("workspaces"),

@@ -74,7 +74,7 @@ fn every_text_that_is_asked_for_exists() {
                     // Extension API names and bridge messages overlap with locale namespaces.
                     if extension_source
                         && ((before.ends_with("bridge.send(") && word.starts_with("tabs."))
-                            || matches!(word, "chrome.action.setBadgeText" | "chrome.storage" | "chrome.storage.local.set"))
+                            || matches!(word, "tabs.query" | "tabs.get" | "chrome.action.setBadgeText" | "chrome.storage" | "chrome.storage.local.set"))
                     {
                         continue;
                     }

@@ -175,6 +175,8 @@ pub struct ExtensionStore {
     pub extensions: Vec<InstalledExtension>,
     #[serde(skip)]
     manifests: HashMap<String, Manifest>,
+    #[serde(skip)]
+    toolbar_icons: HashMap<String, String>,
 }
 
 fn entry_for(manifest: &Manifest, id: String, source_kind: ExtensionSource) -> InstalledExtension {
@@ -229,6 +231,23 @@ impl ExtensionStore {
             }
         }
         self.manifests.shrink_to_fit();
+        for id in self.manifests.keys().cloned().collect::<Vec<_>>() {
+            self.cache_toolbar_icon(extensions_dir, &id);
+        }
+    }
+
+    fn cache_toolbar_icon(&mut self, root: &Path, id: &str) {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        self.toolbar_icons.remove(id);
+        let Some(manifest) = self.manifests.get(id) else { return };
+        let path = manifest.effective_action().and_then(|a| a.pick_icon())
+            .or_else(|| manifest.best_icon().map(str::to_owned));
+        if let Some(path) = path
+            && let Some((bytes, mime)) = self.read_resource(root, id, &path)
+            && bytes.len() <= 64 * 1024 && mime.starts_with("image/")
+        {
+            self.toolbar_icons.insert(id.to_owned(), format!("data:{mime};base64,{}", STANDARD.encode(bytes)));
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -254,12 +273,12 @@ impl ExtensionStore {
         }
         self.extensions
             .iter()
-            .filter(|e| e.enabled)
+            .filter(|e| e.enabled && (e.popup_path.is_some() || e.options_path.is_some()))
             .map(|e| ChromeExtensionBadge {
                 id: e.id.clone(),
                 name: e.name.clone(),
                 enabled: e.enabled,
-                icon_url: e.icon_path.as_deref().map(|p| ext_resource_url(&e.id, p)),
+                icon_url: self.toolbar_icons.get(&e.id).cloned(),
                 badge_text: e.badge_text.clone(),
                 badge_color: e.badge_color.clone(),
             })
@@ -351,7 +370,8 @@ impl ExtensionStore {
         let entry = entry_for(&manifest, dir_name, source_kind);
         self.extensions.retain(|e| e.id != id);
         self.extensions.push(entry.clone());
-        self.manifests.insert(id, manifest);
+        self.manifests.insert(id.clone(), manifest);
+        self.cache_toolbar_icon(extensions_dir, &id);
         Ok(entry)
     }
 
@@ -378,6 +398,7 @@ impl ExtensionStore {
             && let Ok(manifest) = Manifest::parse(&raw)
         {
             self.manifests.insert(id.to_string(), manifest);
+            self.cache_toolbar_icon(extensions_dir, id);
         }
     }
 
@@ -386,6 +407,7 @@ impl ExtensionStore {
             return false;
         };
         let removed = self.extensions.remove(pos);
+        self.toolbar_icons.remove(id);
         self.manifests.remove(id);
         let dir = extensions_dir.join(&removed.dir_name);
         if dir.starts_with(extensions_dir) && dir.exists() {
@@ -680,6 +702,34 @@ mod tests {
         assert_eq!(id.len(), 32);
         assert!(id.bytes().all(|b| (b'a'..=b'p').contains(&b)));
         assert_eq!(id, derive_id(b"my-extension"));
+    }
+
+    #[test]
+    fn toolbar_actions_follow_the_installed_manifest_and_enabled_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("addon");
+        let root = tmp.path().join("installed");
+        let config = tmp.path().join("extensions.json");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("manifest.json"), r#"{
+            "manifest_version": 2, "name": "Controls", "version": "1",
+            "browser_action": {"default_popup": "menu.html", "default_icon": {"16": "icon.png"}}
+        }"#).unwrap();
+        fs::write(src.join("icon.png"), b"icon").unwrap();
+        fs::write(src.join("menu.html"), b"menu").unwrap();
+        let mut store = ExtensionStore::default();
+        let ext = store.install_from_path(&src, &root).unwrap();
+        store.save(&config).unwrap();
+        let mut store = ExtensionStore::load_lazy(&config, &root);
+        assert_eq!(store.chrome_badges()[0].icon_url.as_deref(), Some("data:image/png;base64,aWNvbg=="));
+        let path = store.get(&ext.id).unwrap().popup_path.as_deref().unwrap();
+        assert_eq!(store.read_resource(&root, &ext.id, path).unwrap().0, b"menu");
+        assert!(store.read_resource(&root, &ext.id, "../extensions.json").is_none());
+        store.set_enabled(&ext.id, false);
+        assert!(store.chrome_badges().is_empty());
+        store.set_enabled(&ext.id, true);
+        store.ensure_manifest_loaded(&root, &ext.id);
+        assert_eq!(store.chrome_badges()[0].id, ext.id);
     }
 
     #[test]

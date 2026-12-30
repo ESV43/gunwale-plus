@@ -216,6 +216,17 @@ body {
 
 /* ---------- Buttons ---------- */
 
+#extension-actions {
+  display: flex;
+  flex: 0 1 auto;
+  max-width: min(20vw, 180px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#extension-actions:empty, :root[data-app] #extension-actions { display: none; }
+#extension-actions img { object-fit: contain; pointer-events: none; }
+:root[data-layout="compact"] #extension-actions { order: 14; }
+
 .icon-btn {
   width: var(--ctl-h);
   height: var(--ctl-h);

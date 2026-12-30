@@ -48,6 +48,7 @@ pub(super) enum PanelKind {
     Find,
     Bookmark,
     Shield,
+    Extension,
     Downloads,
     TabSearch,
     HoverCard,
@@ -101,6 +102,7 @@ pub(super) struct OverlayState {
     /// Which popover closed last, and when: a click on its button that
     /// blurred (and so closed) the popover must not open it again.
     closed: Option<(PanelKind, Instant)>,
+    closed_extension: Option<String>,
     /// When the current overlay panel was opened or first became visible.
     opened_at: Option<Instant>,
 }
@@ -182,6 +184,9 @@ impl Browser {
     }
 
     pub(super) fn show_panel(&mut self, kind: PanelKind, anchor: LogicalRect, mut content: serde_json::Value) {
+        if self.overlay.panel == Some(PanelKind::Extension) {
+            self.hide_overlay();
+        }
         match self.views.ensure_overlay(true) {
             Ok(true) => self.overlay.ready = false,
             Ok(false) => {}
@@ -422,6 +427,7 @@ impl Browser {
             self.views.eval_chrome("window.mb && window.mb.suggestionsClosed();");
         }
         let Some(kind) = self.overlay.panel.take() else { return };
+        self.overlay.closed_extension = self.views.popup_id().map(str::to_owned);
         self.overlay.closed = Some((kind, Instant::now()));
         self.overlay.opened_at = None;
         self.overlay.anchor = None;
@@ -438,7 +444,7 @@ impl Browser {
                 self.overlay.tab_search_query.clear();
                 self.chrome_dirty = true;
             }
-            PanelKind::Downloads | PanelKind::Shield | PanelKind::Bookmark | PanelKind::TimeMachine => {
+            PanelKind::Downloads | PanelKind::Shield | PanelKind::Bookmark | PanelKind::TimeMachine | PanelKind::Extension => {
                 self.chrome_dirty = true;
             }
             PanelKind::ContextMenu => platform::close_page_menu(),
@@ -544,6 +550,43 @@ impl Browser {
     // ------------------------------------------------------------------
     // Popovers
     // ------------------------------------------------------------------
+
+    pub(super) fn open_extension(&mut self, id: &str, x: f64, y: f64) {
+        if self.is_private() || !x.is_finite() || !y.is_finite() { return }
+        self.hide_overlay();
+        if self.overlay.closed_extension.as_deref() == Some(id)
+            && self.overlay.closed.is_some_and(|(_, at)| at.elapsed() < REOPEN_GUARD)
+        {
+            return;
+        }
+        let Some(ext) = self.extensions.get(id).filter(|e| e.enabled) else { return };
+        let Some(path) = ext.popup_path.as_ref().or(ext.options_path.as_ref()) else { return };
+        let (w, h) = self.views.window_size();
+        let width = 400.0_f64.min((w - 2.0 * MARGIN).max(1.0));
+        let rect = LogicalRect {
+            x: (x - width).clamp(MARGIN, (w - width - MARGIN).max(MARGIN)),
+            y: y + 6.0,
+            width,
+            height: 520.0_f64.min((h - y - 2.0 * MARGIN).max(1.0)),
+        };
+        let tab = self.tabs.active().map(|t| {
+            let mut info = json!({"id": t.id, "active": true});
+            if is_web(&t.url) && ext.permissions.iter().any(|p| p == "tabs" || p == "activeTab") {
+                info["url"] = json!(t.url);
+                info["title"] = json!(t.title);
+            }
+            info
+        });
+        if let Err(err) = self.views.open_popup(ext, self.paths.extensions_dir(), path, json!(tab), rect) {
+            tracing::warn!("could not open extension popup: {err}");
+            return;
+        }
+        self.overlay.ready = false;
+        self.chrome_dirty = true;
+        self.overlay.panel = Some(PanelKind::Extension);
+        self.overlay.opened_at = Some(Instant::now());
+        self.quiet_tooltips(true);
+    }
 
     pub(super) fn open_panel(&mut self, panel: Panel, x: f64, y: f64) {
         if !(x.is_finite() && y.is_finite()) {
@@ -705,7 +748,8 @@ impl Browser {
                     },
                 })
             }
-            PanelKind::Downloads
+            PanelKind::Extension
+            | PanelKind::Downloads
             | PanelKind::TabSearch
             | PanelKind::Suggestions
             | PanelKind::Find

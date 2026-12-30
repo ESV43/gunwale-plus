@@ -352,6 +352,7 @@ pub enum IpcMessage {
     SuggestSelect {
         index: i32,
     },
+    OpenExtension { id: String, x: f64, y: f64 },
     /// Open a popover under a top bar button (right edge `x`, bottom `y`).
     OpenPanel {
         panel: Panel,
@@ -1115,6 +1116,7 @@ impl IpcMessage {
             | Self::CloseWindowNow { .. }
             | Self::WindowDrag
             | Self::SetTitlebarMetrics { .. }
+            | Self::OpenExtension { .. }
             | Self::OpenPanel { .. }
             | Self::PrepareOverlay
             | Self::OverlayReady
@@ -1320,6 +1322,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::SaveDraft { .. }
                 | M::NewTabShown { .. }
                 | M::SuggestSelect { .. }
+                | M::OpenExtension { .. }
                 | M::OpenPanel { .. }
                 | M::PrepareOverlay
                 | M::ZoomReset
@@ -1787,6 +1790,15 @@ mod tests {
                 snapshots: false,
             }
         );
+    }
+
+    #[test]
+    fn only_toolbar_can_launch_an_extension() {
+        let cmd = r#"{"cmd":"openExtension","id":"test","x":120,"y":32}"#;
+        assert!(matches!(authorize(Capability::Chrome, cmd, None), Ok(IpcMessage::OpenExtension { .. })));
+        for cap in [Capability::Web, Capability::Overlay, Capability::Extensions] {
+            assert!(authorize(cap, cmd, None).is_err());
+        }
     }
 
     #[test]

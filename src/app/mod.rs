@@ -303,6 +303,7 @@ pub enum UserEvent {
         url: String,
         body: String,
     },
+    PopupClosed { window: WindowId, generation: u64 },
     StoreReady {
         window: WindowId,
         tab: TabId,
@@ -2930,6 +2931,11 @@ impl Browser {
 
     pub fn handle_user_event(&mut self, event: UserEvent) {
         match event {
+            UserEvent::PopupClosed { generation, .. } => {
+                if self.views.popup_generation() == Some(generation) {
+                    self.hide_overlay();
+                }
+            }
             UserEvent::StoreReady { tab, id, result, .. } => self.store_ready(tab, id, result),
             UserEvent::Ipc { source, url, body, .. } => self.on_ipc(source, &url, &body),
             // A view that is gone can still have something in the queue: it is not about the page of now.
@@ -4238,6 +4244,7 @@ impl Browser {
             IpcMessage::SuggestSelect { index } => {
                 self.views.eval_overlay(&format!("window.ov && window.ov.select({index});"));
             }
+            IpcMessage::OpenExtension { id, x, y } => self.open_extension(&id, x, y),
             IpcMessage::OpenPanel { panel, x, y } => self.open_panel(panel, x, y),
             IpcMessage::PrepareOverlay => self.prepare_overlay(),
             IpcMessage::ZoomReset => self.zoom_active(0),

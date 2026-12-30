@@ -954,8 +954,41 @@
     lastLoading = { id: state.activeId, loading: loading };
   }
 
+  var lastActions = "";
+  function renderExtensionActions(items) {
+    var key = JSON.stringify(items);
+    if (key === lastActions) return;
+    lastActions = key;
+    var row = $("extension-actions");
+    row.replaceChildren();
+    items.forEach(function (item) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "icon-btn";
+      button.title = item.name;
+      button.setAttribute("aria-label", item.name);
+      button.setAttribute("aria-haspopup", "dialog");
+      function fallback() { button.textContent = Array.from(item.name)[0].toUpperCase(); }
+      if (item.iconUrl) {
+        var img = document.createElement("img");
+        img.alt = "";
+        img.width = img.height = 18;
+        img.onerror = fallback;
+        img.src = item.iconUrl;
+        button.appendChild(img);
+      } else fallback();
+      button.addEventListener("click", function () {
+        clearTimeout(blurTimer);
+        var bounds = button.getBoundingClientRect();
+        MB.send({ cmd: "openExtension", id: item.id, x: bounds.right, y: bounds.bottom });
+      });
+      row.appendChild(button);
+    });
+  }
+
   function update(next) {
     state = next;
+    renderExtensionActions(state.extensions || []);
     MB.applyAppearance(state.appearance);
     var root = document.documentElement;
     if (state.chromeHeight !== lastChromeH) {

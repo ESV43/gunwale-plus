@@ -40,7 +40,7 @@
     getManifest() { return clone(manifest); },
     getURL(path) {
       const clean = String(path || "").replace(/^\/+/, "");
-      return bridge.baseUrl + extId + "/" + clean;
+      return (bridge.resourceRoot || bridge.baseUrl + extId + "/") + clean;
     },
     sendMessage(message, cb) {
       const p = bridge.send("runtime.sendMessage", { extId, message });
